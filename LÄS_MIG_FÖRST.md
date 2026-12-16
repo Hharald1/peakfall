@@ -1,43 +1,41 @@
-# PEAKFALL – kom igång på 5 minuter
+# PEAKFALL – kom igång
 
-Det här är startpaketet för ditt spel. Claude Code bygger spelet åt dig, och du testar och säger vad du tycker.
+Det här är ditt spel. Claude bygger det åt dig, och du testar på iPhonen och säger vad du tycker.
 
-## Du behöver
-- Din Windows-dator med Claude Code
-- Din iPhone, på samma wifi som datorn
+## Så spelar du (bara iPhone)
+1. Öppna **https://hharald1.github.io/peakfall/** i **Safari** på iPhonen.
+2. Vrid telefonen till **liggande läge** och tryck för att droppa in.
+3. Säg till Claude vad du tyckte, t.ex. *"svängarna känns tröga och hoppen är för låga"*.
+4. Claude ändrar spelet. När ändringen är klar och allt är grönt läggs den in i `main` – efter en minut eller två kan du **ladda om sidan** och spela den nya versionen.
 
-## Så här gör du
-1. **Packa upp** zip-filen till en egen mapp, t.ex. `Dokument\peakfall`.
-2. **Öppna Claude Code i mappen `peakfall`.** Välj just den mappen som projekt. Om den frågar om du litar på mappen: svara ja.
-3. Skriv **`/nasta`** och tryck Enter. Claude Code installerar det som behövs och bygger första delen av spelet. Det kan ta en stund.
-4. Skriv **`/spela`**. Du får en länk till datorn och en till iPhonen (öppna den i Safari). Vrid telefonen till liggande läge.
-5. Spela! Skriv sedan **`/feedback`** och vad du tyckte, t.ex. `/feedback svängarna känns tröga och hoppen är för låga`.
-6. Kör samma varv igen: `/nasta` → `/spela` → `/feedback`.
-
-## Alla kommandon
-| Skriv | Det här händer |
-|---|---|
-| `/nasta` | Claude Code bygger nästa del av spelet |
-| `/spela` | Spelet startar och du får länkarna till datorn och iPhonen |
-| `/feedback ...` | Det du tycker blir ändringar i spelet |
-| `/iphone` | Spelet läggs upp så att du kan installera det som app på iPhonen |
-| `/status` | Visar hur långt ni har kommit och vad som är nästa steg |
+## En gång, första gången: slå på GitHub Pages
+1. Öppna **github.com/Hharald1/peakfall** i Safari och logga in.
+2. Tryck på **Settings** (kugghjulet; på mobilen kan du behöva scrolla menyn åt sidan).
+3. Tryck på **Pages** i menyn till vänster.
+4. Under **Build and deployment** → **Source**: välj **GitHub Actions**.
+5. Klart! Nästa gång något läggs in i `main` publiceras spelet på länken ovan.
 
 ## Bra att veta
-- **Om Claude Code frågar om lov** att köra något: säg ja. Vanliga kommandon (npm och git) är redan godkända i paketet.
-- **Windows-brandväggen** kan fråga om Node.js får använda nätverket första gången. Klicka **Tillåt**, annars når iPhonen inte spelet.
-- **Syns inte `/nasta`** när du skriver `/`? Då har du nog öppnat fel mapp. Annars kan du klistra in texten från `START_PROMPT.txt`.
-- **Justera känslan själv:** tryck med tre fingrar i spelet för att öppna reglagen. Tryck på **Copy settings** och klistra in i `/feedback`, så sparas dina värden.
-- **Ny dag, ny session?** Skriv bara `/status`, så vet Claude Code var ni är.
+- **Justera känslan själv:** tryck med tre fingrar i spelet för att öppna reglagen. Tryck på **Copy settings** och klistra in texten till Claude, så sparas dina värden.
+- **Syns inte ändringen?** Vänta en minut och ladda om sidan. Hjälper det inte: stäng fliken och öppna länken igen.
+- **Hur långt har vi kommit?** Fråga Claude om status. Planen finns i `docs/ROADMAP.md`.
 
 ## Vägen till din iPhone
-1. **Direkt:** spela via länken från `/spela` (gratis, samma wifi).
-2. **Efter milstolpe M5:** spelet blir en app på hemskärmen, helt gratis. Skriv `/iphone`.
-3. **Riktig app i App Store/TestFlight (M9):** kräver Apples utvecklarprogram (99 USD/år) och en molntjänst som bygger appen åt dig eftersom du inte har en Mac. Claude Code guidar dig när det är dags.
+1. **Nu:** spela via länken ovan i Safari (gratis).
+2. **Efter milstolpe M5:** spelet blir en app på hemskärmen, helt gratis (Safari → Dela → Lägg till på hemskärmen).
+3. **Riktig app i App Store/TestFlight (M9):** kräver Apples utvecklarprogram (99 USD/år) och en molntjänst som bygger appen eftersom du inte har en Mac. Claude guidar dig när det är dags.
 
-## Filerna i paketet
-- `CLAUDE.md` – regler och teknik för Claude Code (läses automatiskt)
+## Senare: på Windows-datorn
+När du vill jobba från datorn igen fungerar de gamla kommandona i Claude Code:
+
+1. Öppna Claude Code i mappen `peakfall` (svara ja om den frågar om du litar på mappen).
+2. `/nasta` bygger nästa del · `/spela` startar spelet och ger länkar till datorn och iPhonen (samma wifi) · `/feedback ...` gör om det du tycker till ändringar · `/iphone` lägger upp spelet som app · `/status` visar var ni är.
+3. **Windows-brandväggen** kan fråga om Node.js får använda nätverket första gången. Klicka **Tillåt**, annars når iPhonen inte spelet.
+
+## Filerna
+- `CLAUDE.md` – regler och teknik för Claude (läses automatiskt)
 - `docs/GAME_DESIGN.md` – hela visionen för spelet
 - `docs/ROADMAP.md` – byggordningen, milstolpe för milstolpe
 - `docs/IPHONE.md` – vägen till din iPhone
 - `.claude/` – kommandona och inställningarna
+- `.github/workflows/pages.yml` – bygger och publicerar spelet automatiskt

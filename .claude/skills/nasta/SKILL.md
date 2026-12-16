@@ -15,7 +15,7 @@ Alfred's wishes for this round (may be empty): $ARGUMENTS
 5. Tick the finished boxes in `docs/ROADMAP.md`, add an entry to `docs/CHANGELOG.md`, and commit.
 6. Report to Alfred in Swedish, short:
    - **Nytt:** max 5 bullets
-   - **Testa:** "Skriv /spela" (or "ladda om sidan" if the dev server is already running)
+   - **Testa:** iPhone only (now): merge the PR when everything is green, wait for the Pages deploy, then "Öppna https://hharald1.github.io/peakfall/ i Safari (ladda om sidan)". On the PC (later): "Skriv /spela".
    - **Känn efter:** the milestone's playtest list
    - 1–2 questions about the feel
 

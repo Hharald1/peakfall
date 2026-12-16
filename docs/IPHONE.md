@@ -1,8 +1,14 @@
 # Getting PEAKFALL onto Alfred's iPhone
 
-Alfred has a Windows PC (no Mac) and an iPhone. There are three levels – do them in order. Always guide Alfred in Swedish with numbered steps. He creates accounts and logs in himself: never ask for his passwords, and explain any cost before he pays for anything.
+Alfred has an iPhone and a Windows PC (no Mac). **Right now he works only from the iPhone.** There are three levels – do them in order. Always guide Alfred in Swedish with numbered steps. He creates accounts and logs in himself: never ask for his passwords, and explain any cost before he pays for anything.
 
-## Level 1 – Playtest over Wi-Fi (free, from M1)
+## Level 1 – Playtest on GitHub Pages (free, current setup)
+- `.github/workflows/pages.yml` builds the game on every push to `main` and publishes it to **https://hharald1.github.io/peakfall/** (Vite `base: '/peakfall/'`). Pull requests run typecheck, tests and build only.
+- One-time setup by Alfred: repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- Alfred plays by opening the link in Safari (landscape). After a merge, the new build is live in ~1–2 minutes; he reloads the page.
+- It's HTTPS, so motion sensors (tilt, with a permission tap) and service workers work here – this also makes M5's hosting step simple: GitHub Pages is the host.
+
+## Level 1b – Playtest over Wi-Fi from the PC (later, when Alfred uses the PC)
 - `npm run dev` (Vite with `--host`). Give Alfred the Network URL (e.g. `http://192.168.x.x:5173`) to type into Safari.
 - Requirements: PC and iPhone on the same Wi-Fi; Windows Firewall allows Node.js on private networks; the Wi-Fi profile in Windows is set to "Privat".
 - Plain HTTP on the LAN means motion sensors (tilt) and service workers won't work here – that's expected.
@@ -10,7 +16,7 @@ Alfred has a Windows PC (no Mac) and an iPhone. There are three levels – do th
 
 ## Level 2 – Home Screen app / PWA (free, milestone M5)
 - Add `vite-plugin-pwa`: manifest (name "PEAKFALL", display "fullscreen", landscape, theme and background colors), generated icons (including a 180×180 apple-touch-icon), offline caching of the built game, `apple-mobile-web-app-capable` and status-bar meta tags.
-- Host it on a free static HTTPS host. Pick whichever is simplest for Alfred at that moment (for example Netlify, Cloudflare Pages, Vercel or GitHub Pages) – check their current docs first. Alfred creates the account and logs in; you set up `npm run deploy`.
+- Host: **GitHub Pages** (already set up in level 1). Every merge to `main` deploys; no `npm run deploy` needed. Remember the `/peakfall/` base path in the manifest `start_url`/`scope` and the icon URLs.
 - Alfred's steps (write them in Swedish): open the link in **Safari** → tap **Dela** → **Lägg till på hemskärmen** → start PEAKFALL from the Home Screen.
 - Updates: redeploy, then the app shows "Update available – tap to reload" on next launch.
 - iOS limits on the web: no vibration/haptics, audio starts only after a tap, orientation can't be locked (keep the rotate-phone screen).

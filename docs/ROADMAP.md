@@ -64,7 +64,7 @@ Goal: ride → cliff → wings → fly → flare → land → ride, unbroken.
 
 ## M5 – On Alfred's iPhone as an app (PWA)
 - [ ] Web app manifest, generated icon set + splash, theme colors, fullscreen standalone, offline service worker (vite-plugin-pwa), Apple meta tags
-- [ ] Deploy to free HTTPS hosting (simplest option for Alfred, one-time login), `npm run deploy`
+- [ ] Deploy to free HTTPS hosting – already done: GitHub Pages via `.github/workflows/pages.yml` on every push to `main`
 - [ ] Guide Alfred in Swedish: open the link in Safari → Dela → Lägg till på hemskärmen
 - [ ] "Update available – tap to reload" toast
 - [ ] Tilt steering option (permission button) now that we have HTTPS
