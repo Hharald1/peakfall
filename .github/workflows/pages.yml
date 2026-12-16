@@ -30,6 +30,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Smoke test (headless Chromium, autopilot run, screenshots)
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/smoke.mjs
+      - name: Keep smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-screenshots
+          path: .smoke
+          if-no-files-found: ignore
       - name: Upload site
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5

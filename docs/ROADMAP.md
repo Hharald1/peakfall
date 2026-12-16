@@ -10,18 +10,18 @@ How to use this file:
 ## M1 – First run ("Första åket")
 Goal: Alfred carves down an endless mountain on his iPhone in the very first session.
 
-- [ ] Setup: check Node (install LTS via winget if missing), Vite + TypeScript strict + Three.js, `.gitignore`, git init, npm scripts (dev `--host`, typecheck, test, build, preview, smoke), Vitest, Playwright smoke script, `docs/CHANGELOG.md`
-- [ ] Mobile shell: fullscreen canvas, `viewport-fit=cover`, safe areas, no zoom/selection, rotate-phone overlay, pause when hidden, audio unlock on first tap, "TAP TO DROP IN" title screen
-- [ ] Core: fixed 60 Hz sim + interpolation, slow-mo support, seeded RNG, `tuning.ts` + lil-gui panel (`?debug` / three-finger tap) with **Copy settings**, FPS and draw-call stats in debug
-- [ ] Terrain v1: deterministic heightfield along a winding course spine, valley-shaped, rolls and bumps, chunk streaming, slope-based colors (snow/rock), gradient sky + fog, sun + hemisphere light, shadow that follows the player
-- [ ] Props: instanced pines and rocks with colliders (spatial hash), kept off the main line
-- [ ] Riding physics: gravity along the slope, carving with grip, drag, tuck, snow types (powder/groomed/ice zones), charged ollie, leaving the ground over crests, landing (absorb or crash)
-- [ ] Controls: left-thumb floating steer; right-thumb hold = tuck/charge, release = ollie; keyboard fallback
-- [ ] Placeholder rider in Alfred's colors (low-poly; procedural lean, crouch, arm balance, landing squash) on a blue board
-- [ ] Camera rig: spring follow, speed-based FOV, terrain avoidance
-- [ ] Crash & respawn (tumble 1–1.5 s, back to the last safe point)
-- [ ] FX/audio v1: carve spray, landing puff, wind by speed, carve scrape, pop, thump
-- [ ] Autopilot bot (`?autopilot`) that rides the line – used by the smoke test and later the title screen
+- [x] Setup: check Node (install LTS via winget if missing), Vite + TypeScript strict + Three.js, `.gitignore`, git init, npm scripts (dev `--host`, typecheck, test, build, preview, smoke), Vitest, Playwright smoke script, `docs/CHANGELOG.md`
+- [x] Mobile shell: fullscreen canvas, `viewport-fit=cover`, safe areas, no zoom/selection, rotate-phone overlay, pause when hidden, audio unlock on first tap, "TAP TO DROP IN" title screen
+- [x] Core: fixed 60 Hz sim + interpolation, slow-mo support, seeded RNG, `tuning.ts` + lil-gui panel (`?debug` / three-finger tap) with **Copy settings**, FPS and draw-call stats in debug
+- [x] Terrain v1: deterministic heightfield along a winding course spine, valley-shaped, rolls and bumps, chunk streaming, slope-based colors (snow/rock), gradient sky + fog, sun + hemisphere light, shadow that follows the player
+- [x] Props: instanced pines and rocks with colliders (spatial hash), kept off the main line
+- [x] Riding physics: gravity along the slope, carving with grip, drag, tuck, snow types (powder/groomed/ice zones), charged ollie, leaving the ground over crests, landing (absorb or crash)
+- [x] Controls: left-thumb floating steer; right-thumb hold = tuck/charge, release = ollie; keyboard fallback
+- [x] Placeholder rider in Alfred's colors (low-poly; procedural lean, crouch, arm balance, landing squash) on a blue board
+- [x] Camera rig: spring follow, speed-based FOV, terrain avoidance
+- [x] Crash & respawn (tumble 1–1.5 s, back to the last safe point)
+- [x] FX/audio v1: carve spray, landing puff, wind by speed, carve scrape, pop, thump
+- [x] Autopilot bot (`?autopilot`) that rides the line – used by the smoke test and later the title screen
 
 **Done when:** 60 s of carving feels smooth and fast at ~60 fps on iPhone, no console errors, smoke screenshots look right.
 **Playtest (Alfred):** steering (too twitchy or too slow?), sense of speed, jump height, are crashes fair?
