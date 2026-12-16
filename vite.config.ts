@@ -4,5 +4,5 @@ import { defineConfig } from 'vite';
 // so every asset URL must start with /peakfall/.
 export default defineConfig({
   base: '/peakfall/',
-  build: { target: 'es2022' },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1200 }, // three.js is one big chunk
 });

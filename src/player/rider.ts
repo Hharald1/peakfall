@@ -1,0 +1,304 @@
+// Rider physics: arcade snowboarding on the heightfield, stepped at a fixed 60 Hz.
+
+import { Vector3 } from 'three';
+import { tuning, type Surface } from '../config/tuning';
+import type { TerrainSampler } from '../world/terrain';
+import type { ColliderHash } from '../world/props';
+
+export type RiderMode = 'riding' | 'air' | 'crashed';
+
+export interface RiderInput {
+  steer: number; // -1..1
+  hold: boolean; // tuck + charge
+  released: boolean; // true on the step the hold was released → ollie
+}
+
+export type RiderEvent =
+  | { type: 'pop'; strength: number }
+  | { type: 'takeoff' }
+  | { type: 'land'; impact: number; surface: Surface }
+  | { type: 'crash'; reason: 'impact' | 'angle' | 'obstacle' }
+  | { type: 'respawn' };
+
+const UP = new Vector3(0, 1, 0);
+const tmpN = new Vector3();
+const tmpF = new Vector3();
+const tmpS = new Vector3();
+const tmpV = new Vector3();
+
+const physicsSurface = (s: Surface): Exclude<Surface, 'rock'> => (s === 'rock' ? 'groomed' : s);
+
+export class Rider {
+  readonly pos = new Vector3();
+  readonly prevPos = new Vector3();
+  readonly vel = new Vector3();
+  readonly normal = new Vector3(0, 1, 0);
+  heading = 0; // yaw; 0 = facing −Z (downhill)
+  prevHeading = 0;
+  mode: RiderMode = 'riding';
+  steer = 0; // smoothed steer
+  tuck = false;
+  charge = 0;
+  carve = 0; // sideways slip removed this step (m/s²) – drives spray and scrape
+  surface: Surface = 'groomed';
+  airTime = 0;
+  crashTimer = 0;
+  squash = 0; // 0..1 landing compression, decays
+  distance = 0; // meters travelled downhill (−Z)
+  crashes = 0;
+  readonly events: RiderEvent[] = [];
+
+  private readonly safePos = new Vector3();
+  private safeHeading = 0;
+  private safeTimer = 0;
+  private startZ = 0;
+
+  constructor(
+    private readonly terrain: TerrainSampler,
+    private readonly colliders: ColliderHash,
+  ) {}
+
+  /** Place the rider at the top of the course, moving downhill. */
+  reset(z = -8, speed = 8): void {
+    const x = this.terrain.spineX(z);
+    this.pos.set(x, this.terrain.height(x, z), z);
+    this.prevPos.copy(this.pos);
+    this.heading = this.prevHeading = 0;
+    this.vel.set(0, 0, -speed);
+    this.mode = 'riding';
+    this.charge = 0;
+    this.crashTimer = 0;
+    this.airTime = 0;
+    this.distance = 0;
+    this.crashes = 0;
+    this.startZ = z;
+    this.safePos.copy(this.pos);
+    this.safeHeading = 0;
+    this.events.length = 0;
+  }
+
+  get speed(): number {
+    return this.vel.length();
+  }
+
+  /** Board forward direction in the XZ plane. */
+  forward(out: Vector3): Vector3 {
+    return out.set(Math.sin(this.heading), 0, -Math.cos(this.heading));
+  }
+
+  step(dt: number, input: RiderInput): void {
+    this.prevPos.copy(this.pos);
+    this.prevHeading = this.heading;
+    const r = tuning.riding;
+    this.steer += (input.steer - this.steer) * (1 - Math.exp(-r.steerResponse * dt));
+    this.squash *= Math.exp(-6 * dt);
+
+    if (this.mode === 'crashed') {
+      this.stepCrashed(dt);
+    } else if (this.mode === 'riding') {
+      this.stepRiding(dt, input);
+    } else {
+      this.stepAir(dt, input);
+    }
+    this.distance = Math.max(this.distance, this.startZ - this.pos.z);
+  }
+
+  private stepRiding(dt: number, input: RiderInput): void {
+    const r = tuning.riding;
+    const t = this.terrain;
+    const g = r.gravity;
+    const n = t.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+    this.normal.copy(n);
+    this.surface = t.surface(this.pos.x, this.pos.z);
+    const surf = physicsSurface(this.surface);
+    const speed = this.vel.length();
+
+    // Steering: turn rate drops a little at high speed.
+    const speedT = Math.min(1, speed / 25);
+    const rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * speedT);
+    this.heading += this.steer * rate * dt;
+
+    // Nearly stopped: the board swings toward the fall line so you never get stuck.
+    if (speed < r.minSpeedForGrip) {
+      const fall = Math.atan2(n.x, -n.z);
+      const diff = wrapAngle(fall - this.heading);
+      this.heading += diff * Math.min(1, 2.5 * (1 - speed / r.minSpeedForGrip) * dt);
+    }
+
+    // Gravity, then the snow pushes back (remove the into-surface component).
+    this.vel.y -= g * dt;
+    const vn = this.vel.dot(n);
+    if (vn < 0) this.vel.addScaledVector(n, -vn);
+
+    // Carving: sideways slip is removed by edge grip, most of it turns into forward speed.
+    const f = this.forward(tmpF);
+    f.addScaledVector(n, -f.dot(n)).normalize();
+    const side = tmpS.crossVectors(n, f).normalize();
+    let along = this.vel.dot(f);
+    const sideV = this.vel.dot(side);
+    const normalV = this.vel.dot(n);
+    const newSide = sideV * Math.exp(-r.grip[surf] * dt);
+    const removed = Math.abs(sideV) - Math.abs(newSide);
+    // Grip rotates the velocity toward the board instead of creating speed:
+    // keep the planar speed, minus a loss for the share that doesn't carve cleanly.
+    const planar = Math.hypot(along, sideV);
+    const loss = planar > 1e-3 ? (removed / planar) * (1 - r.carveEfficiency) : 0;
+    const kept = planar * (1 - loss);
+    along = Math.sign(along || 1) * Math.sqrt(Math.max(0, kept * kept - newSide * newSide));
+    this.carve = removed / dt;
+    this.vel.copy(f).multiplyScalar(along).addScaledVector(side, newSide).addScaledVector(n, normalV);
+
+    // Friction and air drag.
+    this.tuck = input.hold;
+    const k = this.tuck ? r.tuckDrag : r.drag;
+    const v = this.vel.length();
+    if (v > 1e-4) {
+      const decel = r.friction[surf] * g * Math.max(0, n.y) + k * v * v;
+      this.vel.multiplyScalar(Math.max(0, v - decel * dt) / v);
+    }
+
+    // Charge while holding; release = ollie.
+    if (input.hold) this.charge = Math.min(1, this.charge + dt / r.chargeTime);
+    if (input.released) {
+      const h = r.ollieMinHeight + (r.ollieMaxHeight - r.ollieMinHeight) * this.charge;
+      const pop = Math.sqrt(2 * g * h);
+      this.vel.addScaledVector(n, pop);
+      this.charge = 0;
+      this.events.push({ type: 'pop', strength: h });
+      this.takeOff();
+      this.pos.addScaledVector(this.vel, dt);
+      return;
+    }
+
+    this.pos.addScaledVector(this.vel, dt);
+
+    // Stay glued unless the terrain drops away faster than we can follow (crests).
+    const ground = t.height(this.pos.x, this.pos.z);
+    const gap = this.pos.y - ground;
+    if (gap <= r.snapTolerance) {
+      this.pos.y = ground;
+    } else {
+      this.takeOff();
+    }
+
+    if (this.checkObstacle()) return;
+    this.updateSafePoint(dt);
+  }
+
+  private stepAir(dt: number, input: RiderInput): void {
+    const r = tuning.riding;
+    const g = r.gravity;
+    this.airTime += dt;
+    this.tuck = input.hold;
+    if (input.hold) this.charge = Math.min(1, this.charge + dt / r.chargeTime);
+    if (input.released) this.charge = 0;
+
+    // Light air control: rotate the board and a little of the velocity.
+    const turn = this.steer * r.airTurnRate * dt;
+    this.heading += turn;
+    rotateY(this.vel, turn * 0.35);
+
+    this.vel.y -= g * dt;
+    const v = this.vel.length();
+    if (v > 1e-4) this.vel.multiplyScalar(Math.max(0, v - r.drag * v * v * dt) / v);
+    this.pos.addScaledVector(this.vel, dt);
+
+    if (this.checkObstacle()) return;
+
+    const ground = this.terrain.height(this.pos.x, this.pos.z);
+    if (this.pos.y <= ground) this.land(ground);
+  }
+
+  private land(ground: number): void {
+    const l = tuning.landing;
+    const n = this.terrain.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+    this.surface = this.terrain.surface(this.pos.x, this.pos.z);
+    const surf = physicsSurface(this.surface);
+    const vn = this.vel.dot(n);
+    const impact = Math.max(0, -vn);
+    const tangent = tmpV.copy(this.vel).addScaledVector(n, -vn);
+    const f = this.forward(tmpF);
+    f.addScaledVector(n, -f.dot(n)).normalize();
+    const tl = tangent.length();
+    const cos = tl > 0.5 ? f.dot(tangent) / tl : 1;
+    const angle = (Math.acos(Math.min(1, Math.abs(cos))) * 180) / Math.PI;
+
+    this.pos.y = ground;
+    if (impact > l.maxImpact[surf]) return this.crash('impact');
+    if (angle > l.maxAngleDeg) return this.crash('angle');
+
+    if (cos < 0) this.heading += Math.PI; // landed switch: ride on facing forward
+    this.vel.copy(tangent);
+    this.mode = 'riding';
+    this.normal.copy(n);
+    this.squash = Math.min(1, impact * l.squashPerImpact + 0.15);
+    this.events.push({ type: 'land', impact, surface: this.surface });
+  }
+
+  private takeOff(): void {
+    this.mode = 'air';
+    this.airTime = 0;
+    this.events.push({ type: 'takeoff' });
+  }
+
+  private checkObstacle(): boolean {
+    if (this.colliders.hit(this.pos.x, this.pos.y, this.pos.z, 0.35)) {
+      // Bounce back a little so the tumble doesn't happen inside the tree.
+      this.vel.multiplyScalar(-0.25);
+      this.crash('obstacle');
+      return true;
+    }
+    return false;
+  }
+
+  private crash(reason: 'impact' | 'angle' | 'obstacle'): void {
+    this.mode = 'crashed';
+    this.crashTimer = tuning.crash.tumbleTime;
+    this.crashes++;
+    this.charge = 0;
+    this.events.push({ type: 'crash', reason });
+  }
+
+  private stepCrashed(dt: number): void {
+    this.crashTimer -= dt;
+    this.vel.multiplyScalar(Math.exp(-tuning.crash.tumbleDrag * dt));
+    this.vel.y = 0;
+    this.pos.addScaledVector(this.vel, dt);
+    this.pos.y = this.terrain.height(this.pos.x, this.pos.z);
+    if (this.crashTimer <= 0) this.respawn();
+  }
+
+  private respawn(): void {
+    this.pos.copy(this.safePos);
+    this.pos.y = this.terrain.height(this.pos.x, this.pos.z);
+    this.prevPos.copy(this.pos);
+    this.heading = this.prevHeading = this.safeHeading;
+    this.forward(this.vel).multiplyScalar(tuning.riding.respawnSpeed);
+    this.mode = 'riding';
+    this.steer = 0;
+    this.events.push({ type: 'respawn' });
+  }
+
+  private updateSafePoint(dt: number): void {
+    this.safeTimer += dt;
+    if (this.safeTimer < tuning.crash.safePointInterval) return;
+    this.safeTimer = 0;
+    if (this.speed < 4 || this.surface === 'rock') return;
+    if (this.colliders.nearest(this.pos.x, this.pos.z, 6) < 5) return;
+    // Respawn facing down the course line rather than wherever we were pointing.
+    const z = this.pos.z;
+    const ahead = this.terrain.spineX(z - 20);
+    this.safePos.copy(this.pos);
+    this.safeHeading = Math.atan2(ahead - this.pos.x, 20);
+  }
+}
+
+export function wrapAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function rotateY(v: Vector3, angle: number): void {
+  v.applyAxisAngle(UP, -angle);
+}
