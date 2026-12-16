@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.smoke/
+qr.png
+*.log
+.DS_Store
+.claude/settings.local.json

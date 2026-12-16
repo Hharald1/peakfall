@@ -1,0 +1,5 @@
+Hej Claude! Det här är mitt spelprojekt PEAKFALL – ett 3D-snowboardspel för iPhone med tricks, wingsuit från klippor och landningar i puder.
+
+Läs CLAUDE.md och docs/ROADMAP.md, och docs/GAME_DESIGN.md för visionen. Prata svenska med mig och håll det enkelt – jag är nybörjare och kör Windows.
+
+Bygg nästa milstolpe i docs/ROADMAP.md som inte är klar (börja med M1). Kontrollera att allt fungerar, och berätta sedan kort vad som är nytt och exakt hur jag testar spelet på datorn och på min iPhone.
