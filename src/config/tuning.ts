@@ -44,6 +44,13 @@ export const tuning = {
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
   },
+  boost: {
+    minCarveDeg: 30, // hold the board at least this far across the course to charge
+    minSpeed: 8, // m/s
+    levelTimes: [0.7, 1.5, 2.4], // s of held carve for boost level 1 / 2 / 3
+    speeds: [3.5, 6, 9], // m/s gained per level when you switch edge or straighten out
+    time: 0.6, // s the boost pushes
+  },
   landing: {
     maxAngleDeg: 35, // board vs velocity (switch allowed)
     maxImpact: { groomed: 13, powder: 18, ice: 10 }, // m/s into the slope

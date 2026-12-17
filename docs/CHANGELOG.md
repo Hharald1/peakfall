@@ -1,5 +1,14 @@
 # PEAKFALL – changelog
 
+## Feedback round 2: carve boost · 2026-12-17
+Alfred: carving should give speed, like a short drift boost.
+- **Carve boost:** hold a deep carve (board ≥ 30° across the course, above ~30 km/h). The edge spray turns **blue** after 0.7 s, **orange** after 1.5 s and **pink** after 2.4 s, with a blip for each level. Switch edge or straighten out and you get **BOOST / SUPER BOOST / ULTRA BOOST**: +3.5 / +6 / +9 m/s over 0.6 s, a whoosh, a burst of sparks and a glowing trail.
+- Leaving the snow (ollie, kicker) drops an uncashed charge, so you cash in before the jump.
+- All numbers in `tuning.boost`.
+
+### Decisions
+- Tuned so rhythmic S-carves with boosts are a bit faster on average than straight-lining (about 57 vs 45 km/h on a gentle slope), while carving without boosting stays slower. Carving well is now the skill that pays.
+
 ## M3 – Tricks, combos & score · 2026-12-17
 - **Kickers** (orange lip) and **rails/boxes** on the course every ~120 m, kept away from cliffs; the slope is calmed around them so hits are predictable (≈1.1–1.6 s of air, 3–4 m high).
 - **Air tricks:** swipe left/right = +180° spin per swipe, swipe up/down = front/back flip, hold the right thumb = grab (drag direction picks INDY/NOSE/TAIL/MELON/METHOD/STALEFISH, holding longer = tweak). Land backwards and you ride switch. Names are built automatically ("SWITCH BACKSIDE 900 MELON", "DOUBLE BACKFLIP INDY").
