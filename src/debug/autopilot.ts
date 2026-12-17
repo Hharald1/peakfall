@@ -14,6 +14,8 @@ export class Autopilot {
 
   input(rider: Rider, dt: number): RiderInput {
     this.weave += dt;
+    if (rider.mode === 'wingsuit') return this.fly(rider);
+    if (rider.mode === 'air' && rider.canDeploy) return { steer: 0, hold: false, released: false, deploy: true };
     const speed = Math.max(rider.speed, 5);
     const lookAhead = 12 + speed * 1.1;
     const z = rider.pos.z - lookAhead;
@@ -48,5 +50,20 @@ export class Autopilot {
       this.holdTimer = 0;
     }
     return { steer, hold, released };
+  }
+
+  /** Glide a few seconds along the line, dive toward the slope, flare just before touchdown. */
+  private fly(rider: Rider): RiderInput {
+    const ahead = 40 + rider.speed;
+    const z = rider.pos.z - ahead;
+    const desired = Math.atan2(this.terrain.spineX(z) - rider.pos.x, ahead);
+    const steer = Math.max(-1, Math.min(1, wrapAngle(desired - rider.heading) * 1.8));
+    let pitch = 0;
+    const tti = rider.prox.timeToImpact;
+    if (rider.flight.stalled) pitch = -1;
+    else if (tti < 1 && rider.clearance > 8) pitch = 1; // ridge or wall ahead: pull up
+    else if (rider.flightTime > 2.5 && rider.clearance > 10) pitch = -0.7;
+    const flare = tti < 0.55 && rider.clearance < 8 && rider.flareTimer <= 0;
+    return { steer, hold: false, released: false, pitch, flare };
   }
 }

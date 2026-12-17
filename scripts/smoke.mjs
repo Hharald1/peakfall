@@ -41,19 +41,42 @@ try {
   await page.goto(URL);
   const info = () => page.evaluate(() => window.peakfall?.debugInfo);
 
-  const shots = [2, 8, 16, 25];
-  let last = 0;
-  for (const t of shots) {
-    await page.waitForTimeout((t - last) * 1000);
-    last = t;
-    await page.screenshot({ path: `${OUT}/run-${String(t).padStart(2, '0')}s.png` });
-    console.log(`t=${t}s`, JSON.stringify(await info()));
+  // Ride for a while; take timed shots plus shots of the first flight and landing.
+  const DURATION = 55;
+  const shots = new Set([2, 12, 30, 55]);
+  let flightShots = 0;
+  let lastMode = '';
+  let maxCalls = 0;
+  for (let t = 0.5; t <= DURATION; t += 0.5) {
+    await page.waitForTimeout(500);
+    const i = await info();
+    if (!i) continue;
+    maxCalls = Math.max(maxCalls, i.calls);
+    const name = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+    if (shots.has(t)) {
+      await name(`run-${String(t).padStart(2, '0')}s`);
+      console.log(`t=${t}s`, JSON.stringify(i));
+    }
+    if (i.mode === 'wingsuit' && flightShots < 3) {
+      // first frames of flight, then mid-flight
+      if (lastMode !== 'wingsuit' || flightShots === 1) {
+        await name(`flight-${flightShots + 1}`);
+        flightShots++;
+        console.log('flight shot', JSON.stringify(i));
+      }
+    }
+    if (lastMode === 'wingsuit' && i.mode !== 'wingsuit') {
+      await name('landing');
+      console.log('landed', JSON.stringify(i));
+    }
+    lastMode = i.mode;
   }
   const end = await info();
   if (!end) errors.push('game did not start (window.peakfall missing)');
   else {
-    if (end.distance < 60) errors.push(`rider barely moved: ${end.distance.toFixed(1)} m`);
-    if (end.calls > 150) errors.push(`too many draw calls: ${end.calls}`);
+    if (end.distance < 150) errors.push(`rider barely moved: ${end.distance.toFixed(1)} m`);
+    if (maxCalls > 150) errors.push(`too many draw calls: ${maxCalls}`);
+    if (end.flights < 1) errors.push('autopilot never opened the wingsuit');
   }
 
   // Title screen screenshot too.

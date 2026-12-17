@@ -10,12 +10,26 @@ export interface InputState {
 
 const STEER_RANGE_PX = 70; // thumb travel for full steer
 
+const SWIPE_MIN_PX = 45;
+const SWIPE_MAX_MS = 350;
+const SPREAD_PX = 70;
+
+export type Swipe = 'up' | 'down' | 'left' | 'right';
+
 export class Input {
   steer = 0;
+  pitch = 0; // left thumb vertical: up = pull up (+1), down = dive (−1)
   hold = false;
   private releasePending = false;
   private steerId: number | null = null;
   private steerOrigin = 0;
+  private steerOriginY = 0;
+  private steerPos = { x: 0, y: 0 };
+  private holdStart = new Map<number, { x: number; y: number; t: number }>();
+  private holdPos = new Map<number, { x: number; y: number }>();
+  private spreadStart = -1;
+  private swipes: Swipe[] = [];
+  private spreadPending = false;
   private holdIds = new Set<number>();
   private keys = new Set<string>();
   private touchCount = 0;
@@ -45,10 +59,15 @@ export class Input {
     if (leftSide && this.steerId === null) {
       this.steerId = e.pointerId;
       this.steerOrigin = e.clientX;
+      this.steerOriginY = e.clientY;
+      this.steerPos = { x: e.clientX, y: e.clientY };
       this.onStick?.(e.clientX, e.clientY, e.clientX);
     } else if (!leftSide) {
       this.holdIds.add(e.pointerId);
+      this.holdStart.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
+      this.holdPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
+    this.checkSpreadStart();
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
@@ -57,8 +76,21 @@ export class Input {
   };
 
   private move = (e: PointerEvent) => {
+    if (this.holdPos.has(e.pointerId)) {
+      this.holdPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.checkSpread();
+      return;
+    }
     if (e.pointerId !== this.steerId) return;
     e.preventDefault();
+    this.steerPos = { x: e.clientX, y: e.clientY };
+    this.checkSpread();
+    let dy = e.clientY - this.steerOriginY;
+    if (Math.abs(dy) > STEER_RANGE_PX) {
+      this.steerOriginY = e.clientY - Math.sign(dy) * STEER_RANGE_PX;
+      dy = Math.sign(dy) * STEER_RANGE_PX;
+    }
+    this.pitch = -dy / STEER_RANGE_PX;
     let dx = e.clientX - this.steerOrigin;
     // Floating stick: drag the origin along if the thumb goes past the range.
     if (Math.abs(dx) > STEER_RANGE_PX) {
@@ -73,10 +105,40 @@ export class Input {
     if (e.pointerId === this.steerId) {
       this.steerId = null;
       this.steer = 0;
+      this.pitch = 0;
       this.onStick?.(-1, 0, -1);
     }
+    const start = this.holdStart.get(e.pointerId);
+    if (start) {
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const quick = performance.now() - start.t < SWIPE_MAX_MS;
+      if (quick && Math.max(Math.abs(dx), Math.abs(dy)) > SWIPE_MIN_PX) {
+        this.swipes.push(Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'up' : 'down') : dx < 0 ? 'left' : 'right');
+      }
+      this.holdStart.delete(e.pointerId);
+      this.holdPos.delete(e.pointerId);
+    }
     if (this.holdIds.delete(e.pointerId) && this.holdIds.size === 0) this.releasePending = true;
+    this.spreadStart = -1;
   };
+
+  /** Two thumbs down at once: remember how far apart they started. */
+  private checkSpreadStart() {
+    const right = [...this.holdPos.values()][0];
+    if (this.steerId !== null && right) this.spreadStart = Math.hypot(right.x - this.steerPos.x, right.y - this.steerPos.y);
+  }
+
+  /** Both thumbs pulled apart (like spreading your arms) → WINGS. */
+  private checkSpread() {
+    const right = [...this.holdPos.values()][0];
+    if (this.spreadStart < 0 || this.steerId === null || !right) return;
+    const d = Math.hypot(right.x - this.steerPos.x, right.y - this.steerPos.y);
+    if (d - this.spreadStart > SPREAD_PX) {
+      this.spreadPending = true;
+      this.spreadStart = -1;
+    }
+  }
 
   private touchStart = (e: TouchEvent) => {
     e.preventDefault(); // no double-tap zoom, no callouts
@@ -94,6 +156,11 @@ export class Input {
     this.keys.add(e.code);
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'F1') e.preventDefault();
+    if (e.code === 'KeyE') this.spreadPending = true;
+    if (e.code === 'KeyI') this.swipes.push('up');
+    if (e.code === 'KeyK') this.swipes.push('down');
+    if (e.code === 'KeyJ') this.swipes.push('left');
+    if (e.code === 'KeyL') this.swipes.push('right');
     this.onKey?.(e.code);
     this.onTap?.();
   };
@@ -111,12 +178,29 @@ export class Input {
   }
 
   /** Current steer from touch or keys. */
-  read(): { steer: number; hold: boolean } {
+  read(): { steer: number; pitch: number; hold: boolean } {
     let steer = this.steer;
     if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) steer -= 1;
     if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) steer += 1;
+    let pitch = this.pitch;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) pitch += 1;
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) pitch -= 1;
     const hold = this.holdIds.size > 0 || this.keys.has('Space') || this.keys.has('ArrowDown') || this.keys.has('KeyS');
-    return { steer: Math.max(-1, Math.min(1, steer)), hold };
+    const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+    return { steer: clamp(steer), pitch: clamp(pitch), hold };
+  }
+
+  /** Swipes and gestures since the last call. */
+  consumeGestures(): { swipes: Swipe[]; spread: boolean } {
+    const out = { swipes: this.swipes, spread: this.spreadPending };
+    this.swipes = [];
+    this.spreadPending = false;
+    return out;
+  }
+
+  /** WINGS button on screen. */
+  pressWings(): void {
+    this.spreadPending = true;
   }
 
   /** True once after the hold ends. */

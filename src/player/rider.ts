@@ -4,20 +4,30 @@ import { Vector3 } from 'three';
 import { tuning, type Surface } from '../config/tuning';
 import type { TerrainSampler } from '../world/terrain';
 import type { ColliderHash } from '../world/props';
+import { Flight } from './wingsuit';
+import { approach, gradeLanding, type LandingGrade } from './landing';
+import { scanProximity, type ProximityResult } from './proximity';
 
-export type RiderMode = 'riding' | 'air' | 'crashed';
+export type RiderMode = 'riding' | 'air' | 'wingsuit' | 'crashed';
 
 export interface RiderInput {
   steer: number; // -1..1
-  hold: boolean; // tuck + charge
+  hold: boolean; // tuck + charge (riding) / arms in (wingsuit)
   released: boolean; // true on the step the hold was released → ollie
+  pitch?: number; // -1 dive .. +1 pull up (wingsuit)
+  deploy?: boolean; // WINGS
+  flare?: boolean; // swipe up
+  roll?: number; // -1 / +1 barrel roll
 }
 
 export type RiderEvent =
   | { type: 'pop'; strength: number }
   | { type: 'takeoff' }
-  | { type: 'land'; impact: number; surface: Surface }
-  | { type: 'crash'; reason: 'impact' | 'angle' | 'obstacle' }
+  | { type: 'land'; impact: number; surface: Surface; grade?: LandingGrade; flightTime?: number }
+  | { type: 'crash'; reason: CrashReason }
+  | { type: 'deploy'; first: boolean }
+  | { type: 'flare' }
+  | { type: 'roll'; dir: number }
   | { type: 'respawn' };
 
 const UP = new Vector3(0, 1, 0);
@@ -25,6 +35,8 @@ const tmpN = new Vector3();
 const tmpF = new Vector3();
 const tmpS = new Vector3();
 const tmpV = new Vector3();
+
+export type CrashReason = 'impact' | 'angle' | 'obstacle' | 'bail' | 'stall';
 
 const physicsSurface = (s: Surface): Exclude<Surface, 'rock'> => (s === 'rock' ? 'groomed' : s);
 
@@ -47,6 +59,16 @@ export class Rider {
   distance = 0; // meters travelled downhill (−Z)
   crashes = 0;
   readonly events: RiderEvent[] = [];
+  // Wingsuit
+  readonly flight = new Flight();
+  clearance = 0; // m of air under the rider
+  canDeploy = false;
+  flareTimer = 0;
+  rollTimer = 0;
+  rollDir = 0;
+  flightTime = 0;
+  prox: ProximityResult = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
+  private lastDeployCliff = -1;
 
   private readonly safePos = new Vector3();
   private safeHeading = 0;
@@ -114,6 +136,8 @@ export class Rider {
       this.stepCrashed(dt);
     } else if (this.mode === 'riding') {
       this.stepRiding(dt, input);
+    } else if (this.mode === 'wingsuit') {
+      this.stepWingsuit(dt, input);
     } else {
       this.stepAir(dt, input);
     }
@@ -232,12 +256,110 @@ export class Rider {
     if (this.checkObstacle()) return;
 
     const ground = this.terrain.height(this.pos.x, this.pos.z);
+    this.clearance = this.pos.y - ground;
+    this.canDeploy = this.clearance >= tuning.wingsuit.minClearance;
+    if (input.deploy && this.canDeploy) return this.deploy();
     if (this.pos.y <= ground) this.land(ground);
+  }
+
+  private deploy(): void {
+    const w = tuning.wingsuit;
+    this.mode = 'wingsuit';
+    this.canDeploy = false;
+    this.flight.fromVelocity(this.vel);
+    // The suit snaps open with a kick of speed so you're flying, not stalling.
+    this.flight.s = Math.max(this.flight.s, w.refSpeed * 0.75);
+    this.flight.gamma = Math.max(this.flight.gamma, (w.gammaGlideDeg * Math.PI) / 180);
+    this.flight.phi = 0;
+    this.flight.psi = this.heading + wrapAngle(this.flight.psi - this.heading);
+    this.flight.velocity(this.vel);
+    this.flareTimer = 0;
+    this.rollTimer = 0;
+    this.flightTime = 0;
+    const cliff = this.terrain.cliffsBetween(this.pos.z - 50, this.pos.z + 400).filter((c) => c.z0 >= this.pos.z).pop();
+    const index = cliff ? cliff.index : -2;
+    this.events.push({ type: 'deploy', first: index !== this.lastDeployCliff });
+    this.lastDeployCliff = index;
+  }
+
+  private stepWingsuit(dt: number, input: RiderInput): void {
+    const f = tuning.flare;
+    const t = this.terrain;
+    this.tuck = input.hold;
+    this.flightTime += dt;
+    if (input.flare && this.flareTimer <= 0) {
+      this.flareTimer = f.duration;
+      this.events.push({ type: 'flare' });
+    }
+    if (input.roll && this.rollTimer <= 0) {
+      this.rollTimer = tuning.wingsuit.barrelRollTime;
+      this.rollDir = Math.sign(input.roll);
+      this.events.push({ type: 'roll', dir: this.rollDir });
+    }
+    this.rollTimer = Math.max(0, this.rollTimer - dt);
+
+    const flaring = this.flareTimer > 0;
+    if (flaring) {
+      // FLARE: the suit stops gliding; speed into the slope below settles to a soft touch,
+      // and a little forward speed bleeds off. Too early and it runs out before the snow.
+      this.flareTimer -= dt;
+      const n = t.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+      const vn = this.vel.dot(n);
+      const settle = -f.settleSpeed;
+      this.vel.addScaledVector(n, (settle - vn) * (1 - Math.exp(-f.normalDamping * dt)));
+      this.vel.multiplyScalar(1 - (f.speedLoss * dt) / f.duration);
+      this.flight.fromVelocity(this.vel, true);
+      this.flight.stallTimer = 0;
+    } else {
+      const tumble = this.flight.step(dt, { steer: this.steer, pitch: input.pitch ?? 0, tuck: input.hold });
+      if (tumble) return this.crash('stall');
+      this.flight.velocity(this.vel);
+    }
+    this.heading = this.flight.psi;
+    this.pos.addScaledVector(this.vel, dt);
+    this.prox = scanProximity(t, this.colliders, this.pos, this.vel);
+    if (this.checkObstacle()) return;
+
+    const ground = t.height(this.pos.x, this.pos.z);
+    this.clearance = this.pos.y - ground;
+    if (this.pos.y <= ground) this.landWingsuit(ground);
+  }
+
+  private landWingsuit(ground: number): void {
+    const n = this.terrain.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+    this.surface = this.terrain.surface(this.pos.x, this.pos.z);
+    const a = approach(this.vel, n);
+    // Flying into a wall is never a landing.
+    const grade = n.y < 0.45 ? 'BAIL' : gradeLanding(a.normalSpeed, a.angleDeg, this.surface);
+    this.pos.y = ground;
+    this.events.push({ type: 'land', impact: a.normalSpeed, surface: this.surface, grade, flightTime: this.flightTime });
+    this.flareTimer = 0;
+    this.prox = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
+    if (grade === 'BAIL') return this.crash('bail');
+    // Wings fold, the board hits the snow, and you ride on at the same speed.
+    this.vel.addScaledVector(n, -this.vel.dot(n));
+    if (grade === 'PERFECT') this.vel.multiplyScalar(tuning.flare.perfectBoost);
+    this.heading = this.heading + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.heading);
+    this.mode = 'riding';
+    this.normal.copy(n);
+    this.squash = Math.min(1, a.normalSpeed * tuning.landing.squashPerImpact + 0.25);
   }
 
   private land(ground: number): void {
     const l = tuning.landing;
     const n = this.terrain.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+    if (n.y < 0.45) {
+      // Brushing a cliff face: slide off it and keep falling instead of "landing" on a wall.
+      this.pos.y = ground + 0.05;
+      const into = this.vel.x * n.x + this.vel.z * n.z;
+      if (into < 0) {
+        this.vel.x -= n.x * into;
+        this.vel.z -= n.z * into;
+      }
+      this.vel.x += n.x * 1.5;
+      this.vel.z += n.z * 1.5;
+      return;
+    }
     this.surface = this.terrain.surface(this.pos.x, this.pos.z);
     const surf = physicsSurface(this.surface);
     const vn = this.vel.dot(n);
@@ -277,8 +399,11 @@ export class Rider {
     return false;
   }
 
-  private crash(reason: 'impact' | 'angle' | 'obstacle'): void {
+  private crash(reason: CrashReason): void {
     this.mode = 'crashed';
+    this.canDeploy = false;
+    this.flareTimer = 0;
+    this.prox = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
     this.crashTimer = tuning.crash.tumbleTime;
     this.crashes++;
     this.charge = 0;

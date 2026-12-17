@@ -77,6 +77,14 @@ export class SnowParticles {
     }
   }
 
+  /** Wingtip contrail: short-lived puffs that hang in the air behind you. */
+  trail(at: THREE.Vector3, count: number) {
+    for (let k = 0; k < count; k++) {
+      const r = () => (Math.random() - 0.5) * 0.3;
+      this.spawn(at.x + r(), at.y + r(), at.z + r(), r(), r() + 0.4, r(), 0.35 + Math.random() * 0.25);
+    }
+  }
+
   update(dt: number) {
     for (let i = 0; i < MAX; i++) {
       if (this.life[i] <= 0) continue;
