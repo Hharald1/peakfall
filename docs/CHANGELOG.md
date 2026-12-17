@@ -1,5 +1,12 @@
 # PEAKFALL – changelog
 
+## Feedback round 1 · 2026-12-17
+Alfred: "Gillar hoppen, styrningen är väldigt konstig, han hamnar i snön ifall man styr tillräckligt mycket – där måste finnas en max styrning."
+- **Max steering:** the thumb now sets a carve angle relative to the course direction, capped at `riding.maxCarveDeg` (62°). Before, holding the stick turned the board round and round until it was across or up the hill and stopped. Let go and the board swings back down the line.
+- **Air steering** keeps the board within `riding.airMaxAngleDeg` (25°) of the flight direction, so steering in the air can no longer make you land sideways and crash.
+- **Spawn/respawn fix:** the start speed now follows the slope, so you no longer pop into the air (and sometimes crash) right after a wipeout.
+- Rider lean toned down (max ~18°) so he doesn't look like he's lying in the snow.
+
 ## M1 – First run ("Första åket") · 2026-12-16
 - Vite 8 + TypeScript 7 (strict) + Three.js 0.187. Scripts: dev, typecheck, test (Vitest), build, preview, smoke (Playwright).
 - Mobile shell: fullscreen canvas, safe areas, no zoom/selection, rotate-phone screen, pause on hide (tap to resume), audio unlock on first tap, "TAP TO DROP IN" title with the autopilot riding behind it.

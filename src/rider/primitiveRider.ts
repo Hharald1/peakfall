@@ -122,7 +122,7 @@ export class PrimitiveRider implements RiderVisual {
     this.object.rotation.z = 0; // game sets yaw; roll applied via body + board
     this.body.rotation.z = 0;
     this.body.rotation.x = 0;
-    const lean = p.lean * 0.45;
+    const lean = Math.max(-1, Math.min(1, p.lean)) * 0.32;
     this.body.rotation.z = -lean;
     this.board.rotation.z = -lean * 0.6;
 
