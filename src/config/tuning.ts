@@ -31,7 +31,8 @@ export const tuning = {
     carveEfficiency: 0.86, // share of removed sideways speed that turns into forward speed
     drag: 0.0105, // air drag k in a = k v²
     tuckDrag: 0.0047,
-    turnRate: 2.6, // rad/s at full steer, low speed
+    turnRate: 2.6, // rad/s the board turns toward the wanted carve angle (low speed)
+    maxCarveDeg: 62, // max steering: biggest carve angle away from straight down the course
     highSpeedTurnFactor: 0.55, // turn rate multiplier at 25 m/s
     steerResponse: 14, // how fast actual steer follows input (1/s) – ~0.25 s full carve
     snapTolerance: 0.06, // m, max gap still treated as ground contact
@@ -39,6 +40,7 @@ export const tuning = {
     ollieMaxHeight: 1.8,
     chargeTime: 0.6, // s to full ollie charge
     airTurnRate: 1.1, // rad/s air steering
+    airMaxAngleDeg: 25, // max board angle away from the flight direction (keeps landings clean)
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
   },

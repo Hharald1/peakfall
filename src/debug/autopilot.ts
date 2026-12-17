@@ -21,7 +21,9 @@ export class Autopilot {
     const targetX = this.terrain.spineX(z) + Math.sin(this.weave * 0.7) * tuning.props.clearLineHalfWidth * 0.45;
     const desired = Math.atan2(targetX - rider.pos.x, lookAhead);
     const diff = wrapAngle(desired - rider.heading);
-    const steer = Math.max(-1, Math.min(1, diff * 2.2));
+    // Steer sets a carve angle relative to the course (see Rider.courseHeading).
+    const maxCarve = (tuning.riding.maxCarveDeg * Math.PI) / 180;
+    const steer = Math.max(-1, Math.min(1, wrapAngle(desired - rider.courseHeading()) / maxCarve));
 
     let hold = false;
     let released = false;

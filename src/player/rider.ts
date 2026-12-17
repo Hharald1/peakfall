@@ -65,6 +65,7 @@ export class Rider {
     this.prevPos.copy(this.pos);
     this.heading = this.prevHeading = 0;
     this.vel.set(0, 0, -speed);
+    this.alongSlope(speed);
     this.mode = 'riding';
     this.charge = 0;
     this.crashTimer = 0;
@@ -79,6 +80,22 @@ export class Rider {
 
   get speed(): number {
     return this.vel.length();
+  }
+
+  /** Point the velocity along the snow (tangent plane) so a spawn doesn't launch off the slope. */
+  private alongSlope(speed: number): void {
+    const n = this.terrain.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
+    this.normal.copy(n);
+    this.vel.addScaledVector(n, -this.vel.dot(n)).normalize().multiplyScalar(speed);
+  }
+
+  /** Heading that points straight down the course line just ahead. */
+  courseHeading(): number {
+    const z = this.pos.z;
+    const ahead = 12;
+    const dx = this.terrain.spineX(z - ahead) - this.terrain.spineX(z);
+    // Unwrapped near the current heading so the board never spins a full turn.
+    return this.heading + wrapAngle(Math.atan2(dx, ahead) - this.heading);
   }
 
   /** Board forward direction in the XZ plane. */
@@ -113,10 +130,14 @@ export class Rider {
     const surf = physicsSurface(this.surface);
     const speed = this.vel.length();
 
-    // Steering: turn rate drops a little at high speed.
+    // Steering: the thumb sets a carve angle relative to the course direction,
+    // capped at maxCarveDeg, so you can never turn across or back up the hill.
+    // Let go and the board swings back down the line. Turn rate drops a little at speed.
     const speedT = Math.min(1, speed / 25);
     const rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * speedT);
-    this.heading += this.steer * rate * dt;
+    const target = this.courseHeading() + this.steer * (r.maxCarveDeg * Math.PI) / 180;
+    const diff = wrapAngle(target - this.heading);
+    this.heading += Math.sign(diff) * Math.min(Math.abs(diff), rate * dt);
 
     // Nearly stopped: the board swings toward the fall line so you never get stuck.
     if (speed < r.minSpeedForGrip) {
@@ -194,9 +215,14 @@ export class Rider {
     if (input.released) this.charge = 0;
 
     // Light air control: rotate the board and a little of the velocity.
-    const turn = this.steer * r.airTurnRate * dt;
-    this.heading += turn;
-    rotateY(this.vel, turn * 0.35);
+    // The board stays within airMaxAngleDeg of the flight direction, so steering
+    // in the air can't make you land sideways (spins get their own input in M3).
+    const before = this.heading;
+    const velHeading = this.heading + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.heading);
+    const target = velHeading + (this.steer * r.airMaxAngleDeg * Math.PI) / 180;
+    const diff = wrapAngle(target - this.heading);
+    this.heading += Math.sign(diff) * Math.min(Math.abs(diff), r.airTurnRate * dt);
+    rotateY(this.vel, (this.heading - before) * 0.35);
 
     this.vel.y -= g * dt;
     const v = this.vel.length();
@@ -273,7 +299,8 @@ export class Rider {
     this.pos.y = this.terrain.height(this.pos.x, this.pos.z);
     this.prevPos.copy(this.pos);
     this.heading = this.prevHeading = this.safeHeading;
-    this.forward(this.vel).multiplyScalar(tuning.riding.respawnSpeed);
+    this.forward(this.vel);
+    this.alongSlope(tuning.riding.respawnSpeed);
     this.mode = 'riding';
     this.steer = 0;
     this.events.push({ type: 'respawn' });

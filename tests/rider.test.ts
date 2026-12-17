@@ -11,7 +11,7 @@ function plainSlope(deg = 21): TerrainSampler {
   const len = Math.hypot(s, 1);
   return {
     height: (_x, z) => z * s,
-    normal: (_x, _z, out = { x: 0, y: 0, z: 0 }) => Object.assign(out, { x: 0, y: 1 / len, z: s / len }),
+    normal: (_x, _z, out = { x: 0, y: 0, z: 0 }) => Object.assign(out, { x: 0, y: 1 / len, z: -s / len }),
     surface: () => 'groomed',
     spineX: () => 0,
   };
@@ -67,9 +67,25 @@ describe('rider physics', () => {
     expect(r.vel.x).toBeGreaterThan(0); // turning right moves toward +X
   });
 
+  it('max steering: full lock never turns the board across or up the hill', () => {
+    const r = new Rider(plainSlope(), new ColliderHash());
+    r.reset(-8, 12);
+    const max = (tuning.riding.maxCarveDeg * Math.PI) / 180;
+    for (let i = 0; i < 60 * 10; i++) {
+      r.step(DT, { steer: 1, hold: false, released: false });
+      expect(Math.abs(r.heading)).toBeLessThanOrEqual(max + 1e-6);
+    }
+    expect(r.mode).toBe('riding');
+    expect(r.vel.z).toBeLessThan(0); // still going downhill
+    expect(r.speed).toBeGreaterThan(5);
+    // Let go: the board swings back toward straight down.
+    for (let i = 0; i < 60; i++) r.step(DT, idle);
+    expect(Math.abs(r.heading)).toBeLessThan(0.1);
+  });
+
   it('crashes into a tree and respawns', () => {
     const colliders = new ColliderHash();
-    colliders.add({ kind: 'tree', x: 0, y: -30, z: -30, scale: 1, rot: 0, radius: 1 });
+    colliders.add({ kind: 'tree', x: 0, y: -30 * Math.tan((21 * Math.PI) / 180), z: -30, scale: 1, rot: 0, radius: 1 });
     const r = new Rider(plainSlope(), colliders);
     r.reset(-8, 12);
     let crashed = false;
