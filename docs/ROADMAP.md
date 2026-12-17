@@ -42,13 +42,13 @@ Goal: ride → cliff → wings → fly → flare → land → ride, unbroken.
 **Playtest (Alfred):** deploy timing, flight speed, turning, how close proximity feels, is the flare window fair?
 
 ## M3 – Tricks, combos & score
-- [ ] Kickers on the course + natural hits
-- [ ] Spins (180 steps), flips, six grabs with tweak, switch; landing rules; automatic names ("SWITCH BACKSIDE 900 MELON")
-- [ ] Rails/boxes with balance; nose/tail presses
-- [ ] Score + combo pot × variety multiplier, repeat decay, 2.5 s combo timer, bank/lose; flight keeps the combo alive; PERFECT FLARE bonus
-- [ ] HUD: trick feed, combo pot + multiplier, banked score, speed; in flight: altitude and proximity meter
-- [ ] Combo audio: rising ticks, bank chord, bail crunch
-- [ ] Vitest for scoring, combo and naming rules
+- [x] Kickers on the course + natural hits
+- [x] Spins (180 steps), flips, six grabs with tweak, switch; landing rules; automatic names ("SWITCH BACKSIDE 900 MELON")
+- [x] Rails/boxes with balance; nose/tail presses
+- [x] Score + combo pot × variety multiplier, repeat decay, 2.5 s combo timer, bank/lose; flight keeps the combo alive; PERFECT FLARE bonus
+- [x] HUD: trick feed, combo pot + multiplier, banked score, speed; in flight: altitude and proximity meter
+- [x] Combo audio: rising ticks, bank chord, bail crunch
+- [x] Vitest for scoring, combo and naming rules
 
 **Done when:** one run can chain riding → tricks → flight → landing into a single combo, and the score feedback feels great.
 **Playtest (Alfred):** are tricks easy to do? fun to chain? is the HUD readable while moving?

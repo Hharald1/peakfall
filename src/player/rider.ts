@@ -7,8 +7,11 @@ import type { ColliderHash } from '../world/props';
 import { Flight } from './wingsuit';
 import { approach, gradeLanding, type LandingGrade } from './landing';
 import { scanProximity, type ProximityResult } from './proximity';
+import { AirTricks, GRAB_BY_DIR, type GrabDir } from '../tricks/airTricks';
+import type { AirTrick } from '../tricks/naming';
+import { Grind, findMount, railHeading, type GrindMount } from './grind';
 
-export type RiderMode = 'riding' | 'air' | 'wingsuit' | 'crashed';
+export type RiderMode = 'riding' | 'air' | 'grinding' | 'wingsuit' | 'crashed';
 
 export interface RiderInput {
   steer: number; // -1..1
@@ -18,12 +21,26 @@ export interface RiderInput {
   deploy?: boolean; // WINGS
   flare?: boolean; // swipe up
   roll?: number; // -1 / +1 barrel roll
+  spin?: number; // −1 / +1: swipe left/right in the air
+  flip?: number; // +1 front / −1 back: swipe up/down in the air
+  grabDir?: GrabDir; // direction of the held right thumb (picks the grab)
+  press?: 'nose' | 'tail' | null; // right thumb held and dragged up/down on the snow
+}
+
+/** A finished air phase that went well (landed on snow or onto a rail). */
+export interface AirResult extends AirTrick {
+  grabTime: number;
+  landedSwitch: boolean;
+  airTime: number;
 }
 
 export type RiderEvent =
   | { type: 'pop'; strength: number }
   | { type: 'takeoff' }
   | { type: 'land'; impact: number; surface: Surface; grade?: LandingGrade; flightTime?: number }
+  | { type: 'air'; result: AirResult }
+  | { type: 'grind'; name: string }
+  | { type: 'grindEnd'; clean: boolean }
   | { type: 'crash'; reason: CrashReason }
   | { type: 'deploy'; first: boolean }
   | { type: 'flare' }
@@ -36,7 +53,7 @@ const tmpF = new Vector3();
 const tmpS = new Vector3();
 const tmpV = new Vector3();
 
-export type CrashReason = 'impact' | 'angle' | 'obstacle' | 'bail' | 'stall';
+export type CrashReason = 'impact' | 'angle' | 'obstacle' | 'bail' | 'stall' | 'grab' | 'flip' | 'rail';
 
 const physicsSurface = (s: Surface): Exclude<Surface, 'rock'> => (s === 'rock' ? 'groomed' : s);
 
@@ -69,6 +86,15 @@ export class Rider {
   flightTime = 0;
   prox: ProximityResult = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
   private lastDeployCliff = -1;
+  // Tricks
+  readonly air = new AirTricks();
+  readonly grind = new Grind();
+  switchStance = false;
+  press: 'nose' | 'tail' | null = null;
+  private airBase = 0; // board heading in the air before spins
+  private grabArmed = false;
+  private holdAir = 0;
+  private grindCooldown = 0;
 
   private readonly safePos = new Vector3();
   private safeHeading = 0;
@@ -94,6 +120,7 @@ export class Rider {
     this.airTime = 0;
     this.distance = 0;
     this.crashes = 0;
+    this.switchStance = false;
     this.startZ = z;
     this.safePos.copy(this.pos);
     this.safeHeading = 0;
@@ -131,11 +158,15 @@ export class Rider {
     const r = tuning.riding;
     this.steer += (input.steer - this.steer) * (1 - Math.exp(-r.steerResponse * dt));
     this.squash *= Math.exp(-6 * dt);
+    this.grindCooldown -= dt;
+    if (this.mode !== 'riding') this.press = null;
 
     if (this.mode === 'crashed') {
       this.stepCrashed(dt);
     } else if (this.mode === 'riding') {
       this.stepRiding(dt, input);
+    } else if (this.mode === 'grinding') {
+      this.stepGrinding(dt, input);
     } else if (this.mode === 'wingsuit') {
       this.stepWingsuit(dt, input);
     } else {
@@ -202,6 +233,9 @@ export class Rider {
       this.vel.multiplyScalar(Math.max(0, v - decel * dt) / v);
     }
 
+    // Nose/tail press: hold the right thumb and drag it up/down.
+    this.press = input.hold && input.press && speed > 4 ? input.press : null;
+
     // Charge while holding; release = ollie.
     if (input.hold) this.charge = Math.min(1, this.charge + dt / r.chargeTime);
     if (input.released) {
@@ -227,7 +261,49 @@ export class Rider {
     }
 
     if (this.checkObstacle()) return;
+    if (this.tryMount(false)) return;
     this.updateSafePoint(dt);
+  }
+
+  private tryMount(airborne: boolean): boolean {
+    if (this.grindCooldown > 0) return false;
+    const m = findMount(this.terrain, this.pos, this.vel, this.heading, airborne);
+    if (!m) return false;
+    if (airborne && !this.finishAir()) return true; // crashed (still grabbing / mid-flip)
+    this.startGrind(m);
+    return true;
+  }
+
+  private startGrind(m: GrindMount): void {
+    const dir = tmpF.set(m.rail.x1 - m.rail.x0, 0, m.rail.z1 - m.rail.z0).normalize();
+    this.grind.start(m, this.vel.x * dir.x + this.vel.z * dir.z);
+    this.mode = 'grinding';
+    this.press = null;
+    this.events.push({ type: 'grind', name: this.grind.name });
+  }
+
+  private stepGrinding(dt: number, input: RiderInput): void {
+    const res = this.grind.step(dt, this.steer);
+    this.grind.position(this.pos);
+    this.grind.velocity(this.vel);
+    const base = railHeading(this.grind.rail!) + (this.grind.reverse ? Math.PI : 0);
+    this.heading = this.heading + wrapAngle(base + (this.grind.boardslide ? Math.PI / 2 : 0) - this.heading);
+    if (res === 'fall') {
+      this.events.push({ type: 'grindEnd', clean: false });
+      return this.crash('rail');
+    }
+    if (res === 'end' || input.released) {
+      if (input.released) {
+        this.vel.y += Math.sqrt(2 * tuning.riding.gravity * tuning.rails.popHeight);
+        this.events.push({ type: 'pop', strength: tuning.rails.popHeight });
+      }
+      // Leave the rail lined up so you can land (a boardslide turns back straight).
+      this.heading = this.heading + wrapAngle(base - this.heading);
+      this.grindCooldown = 0.4;
+      this.events.push({ type: 'grindEnd', clean: true });
+      this.takeOff();
+      this.pos.addScaledVector(this.vel, dt);
+    }
   }
 
   private stepAir(dt: number, input: RiderInput): void {
@@ -241,12 +317,23 @@ export class Rider {
     // Light air control: rotate the board and a little of the velocity.
     // The board stays within airMaxAngleDeg of the flight direction, so steering
     // in the air can't make you land sideways (spins get their own input in M3).
-    const before = this.heading;
-    const velHeading = this.heading + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.heading);
+    const before = this.airBase;
+    const velHeading = this.airBase + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.airBase);
     const target = velHeading + (this.steer * r.airMaxAngleDeg * Math.PI) / 180;
-    const diff = wrapAngle(target - this.heading);
-    this.heading += Math.sign(diff) * Math.min(Math.abs(diff), r.airTurnRate * dt);
-    rotateY(this.vel, (this.heading - before) * 0.35);
+    const diff = wrapAngle(target - this.airBase);
+    this.airBase += Math.sign(diff) * Math.min(Math.abs(diff), r.airTurnRate * dt);
+    rotateY(this.vel, (this.airBase - before) * 0.35);
+
+    // Tricks: swipes spin and flip; a hold that starts in the air is a grab.
+    if (!input.hold) this.grabArmed = true;
+    this.holdAir = input.hold && this.grabArmed ? this.holdAir + dt : 0;
+    const grabbing = this.holdAir > tuning.tricks.grabMinHold;
+    this.air.step(dt, {
+      spin: input.spin ?? 0,
+      flip: input.flip ?? 0,
+      grab: grabbing ? GRAB_BY_DIR[input.grabDir ?? 'none'] : null,
+    });
+    this.heading = this.airBase + this.air.spin;
 
     this.vel.y -= g * dt;
     const v = this.vel.length();
@@ -259,7 +346,20 @@ export class Rider {
     this.clearance = this.pos.y - ground;
     this.canDeploy = this.clearance >= tuning.wingsuit.minClearance;
     if (input.deploy && this.canDeploy) return this.deploy();
+    if (this.tryMount(true)) return;
     if (this.pos.y <= ground) this.land(ground);
+  }
+
+  /** End of a clean air phase: report the trick. False if a grab or flip makes you crash. */
+  private finishAir(landedSwitch = false): boolean {
+    const problem = this.air.landingProblem();
+    if (problem) {
+      this.crash(problem);
+      return false;
+    }
+    const result: AirResult = { ...this.air.result(), grabTime: this.air.bestGrabTime, landedSwitch, airTime: this.airTime };
+    this.events.push({ type: 'air', result });
+    return true;
   }
 
   private deploy(): void {
@@ -374,8 +474,13 @@ export class Rider {
     this.pos.y = ground;
     if (impact > l.maxImpact[surf]) return this.crash('impact');
     if (angle > l.maxAngleDeg) return this.crash('angle');
+    if (!this.finishAir(cos < 0)) return;
 
-    if (cos < 0) this.heading += Math.PI; // landed switch: ride on facing forward
+    if (cos < 0) {
+      // Landed backward: ride on switch (the board is symmetric; only the stance flips).
+      this.heading += Math.PI;
+      this.switchStance = !this.switchStance;
+    }
     this.vel.copy(tangent);
     this.mode = 'riding';
     this.normal.copy(n);
@@ -386,6 +491,11 @@ export class Rider {
   private takeOff(): void {
     this.mode = 'air';
     this.airTime = 0;
+    this.air.start(this.switchStance);
+    this.airBase = this.heading;
+    this.grabArmed = false;
+    this.holdAir = 0;
+    this.press = null;
     this.events.push({ type: 'takeoff' });
   }
 
@@ -401,6 +511,8 @@ export class Rider {
 
   private crash(reason: CrashReason): void {
     this.mode = 'crashed';
+    this.press = null;
+    this.air.start(this.switchStance);
     this.canDeploy = false;
     this.flareTimer = 0;
     this.prox = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };

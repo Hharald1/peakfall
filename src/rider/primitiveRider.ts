@@ -12,6 +12,8 @@ export interface RiderPose {
   time: number;
   wingsuit: number; // 0..1 blend into the flying pose
   flare: number; // 0..1 flare (body pitches up)
+  grab: boolean;
+  switchStance: boolean;
 }
 
 export interface RiderVisual {
@@ -52,6 +54,7 @@ export class PrimitiveRider implements RiderVisual {
   private standQ = new THREE.Quaternion();
   private flyQ = new THREE.Quaternion();
   private flareQ = new THREE.Quaternion();
+  private switchQ = new THREE.Quaternion();
 
   constructor() {
     // Board along local −Z (direction of travel).
@@ -116,6 +119,7 @@ export class PrimitiveRider implements RiderVisual {
     // Open the stance a bit toward the direction of travel.
     this.body.rotation.y = -0.35;
     this.standQ.copy(this.body.quaternion);
+    this.switchQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI).multiply(this.standQ);
     // Flying pose: head forward (−Z), chest (+X in body space) facing down.
     const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
     this.flyQ.setFromRotationMatrix(m);
@@ -141,7 +145,7 @@ export class PrimitiveRider implements RiderVisual {
   }
 
   setPose(p: RiderPose): void {
-    const crouch = Math.min(1, p.crouch * 0.8 + p.squash);
+    const crouch = Math.min(1, (p.grab ? 1 : p.crouch * 0.8) + p.squash);
     // Legs bend: shorten and drop the hips.
     const legScale = 1 - crouch * 0.35;
     this.legL.scale.y = this.legR.scale.y = legScale;
@@ -158,6 +162,11 @@ export class PrimitiveRider implements RiderVisual {
     this.armL.rotation.x = -0.4 - lean * 0.8 + flap;
     this.armR.rotation.x = 0.4 - lean * 0.8 - flap;
     this.armL.rotation.z = this.armR.rotation.z = 0.25 + crouch * 0.4;
+    if (p.grab) {
+      // Reach down to the board.
+      this.armR.rotation.set(0, 0, -1.9);
+      this.armL.rotation.set(-0.9, 0, 0.6);
+    }
 
     // Wingsuit: blend the body to lying flat, arms and legs spread, membranes out.
     if (p.wingsuit > 0.001) {
@@ -172,7 +181,7 @@ export class PrimitiveRider implements RiderVisual {
       this.membranes.scale.set(1, 1, 0.3 + 0.7 * p.wingsuit + flutter);
       this.board.rotation.z = 0;
     } else {
-      this.body.quaternion.copy(this.standQ);
+      this.body.quaternion.copy(p.switchStance ? this.switchQ : this.standQ);
       this.legL.rotation.x = this.legR.rotation.x = 0;
       this.membranes.visible = false;
     }

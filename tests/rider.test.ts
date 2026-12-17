@@ -15,6 +15,8 @@ function plainSlope(deg = 21): TerrainSampler {
     surface: () => 'groomed',
     spineX: () => 0,
     cliffsBetween: () => [],
+    kickersBetween: () => [],
+    railsBetween: () => [],
   };
 }
 

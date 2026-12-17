@@ -36,6 +36,18 @@ export class Hud {
   private gradeTimer = 0;
   private touch: boolean;
   onWings: (() => void) | null = null;
+  private scoreEl!: HTMLElement;
+  private scoreV!: HTMLElement;
+  private comboEl!: HTMLElement;
+  private potEl!: HTMLElement;
+  private multEl!: HTMLElement;
+  private timerEl!: HTMLElement;
+  private feedEl!: HTMLElement;
+  private balanceEl!: HTMLElement;
+  private balanceDot!: HTMLElement;
+  private proxBar!: HTMLElement;
+  private shownScore = 0;
+  private targetScore = 0;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -53,9 +65,13 @@ export class Hud {
         <div class="speed"><span class="v">0</span><small>${strings.kmh}</small></div>
         <div class="dist"><span class="v">0</span><small>${strings.distance}</small></div>
       </div>
+      <div class="score hidden"><span class="v">0</span></div>
+      <div class="combo hidden"><div class="pot"><span class="p">0</span><span class="x">x1</span></div><div class="timer"><i></i></div></div>
+      <div class="feed"></div>
+      <div class="balance hidden"><i></i></div>
       <div class="speedlines"></div>
       <div class="warn"></div>
-      <div class="flight hidden"><span class="alt">0</span><small>${strings.altitude}</small><div class="tier"></div></div>
+      <div class="flight hidden"><span class="alt">0</span><small>${strings.altitude}</small><div class="tier"></div><div class="prox"><i></i></div></div>
       <div class="msg"></div>
       <div class="grade"></div>
       <div class="hint-flare hidden">${touch ? strings.flareHint : strings.flareHintKeys}</div>
@@ -82,11 +98,53 @@ export class Hud {
     this.linesEl = q('.speedlines');
     this.hintEl = q('.hint-flare');
     this.gradeEl = q('.grade');
+    this.scoreEl = q('.score');
+    this.scoreV = q('.score .v');
+    this.comboEl = q('.combo');
+    this.potEl = q('.combo .p');
+    this.multEl = q('.combo .x');
+    this.timerEl = q('.combo .timer i');
+    this.feedEl = q('.feed');
+    this.balanceEl = q('.balance');
+    this.balanceDot = q('.balance i');
+    this.proxBar = q('.flight .prox i');
     this.wingsBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.onWings?.();
     });
+  }
+
+  /** Banked score (counts up), the live combo, and its timer (0..1). */
+  setScore(banked: number, pot: number, multiplier: number, timer: number, show: boolean): void {
+    this.scoreEl.classList.toggle('hidden', !show);
+    this.targetScore = banked;
+    const active = show && pot > 0;
+    this.comboEl.classList.toggle('hidden', !active);
+    if (active) {
+      this.potEl.textContent = fmt(Math.round(pot));
+      this.multEl.textContent = `x${multiplier}`;
+      this.timerEl.style.transform = `scaleX(${Math.max(0, Math.min(1, timer))})`;
+    }
+  }
+
+  /** A line in the trick feed; kind colors it. */
+  pushFeed(text: string, kind: 'trick' | 'bank' | 'lose' = 'trick'): void {
+    const el = document.createElement('div');
+    el.className = `item ${kind}`;
+    el.textContent = text;
+    this.feedEl.prepend(el);
+    while (this.feedEl.children.length > 3) this.feedEl.lastElementChild?.remove();
+    window.setTimeout(() => el.classList.add('fade'), kind === 'trick' ? 1600 : 2200);
+    window.setTimeout(() => el.remove(), kind === 'trick' ? 2200 : 2800);
+  }
+
+  setBalance(show: boolean, balance: number): void {
+    this.balanceEl.classList.toggle('hidden', !show);
+    if (show) {
+      this.balanceDot.style.left = `${50 + Math.max(-1, Math.min(1, balance)) * 50}%`;
+      this.balanceDot.classList.toggle('danger', Math.abs(balance) > 0.65);
+    }
   }
 
   showWings(show: boolean): void {
@@ -100,6 +158,7 @@ export class Hud {
     this.tierEl.className = `tier ${f.stalled ? 'stall' : f.tier.toLowerCase()}`;
     this.warnEl.classList.toggle('on', f.warning);
     this.linesEl.style.opacity = f.flying ? String(Math.min(1, f.proximity * 1.4)) : '0';
+    this.proxBar.style.transform = `scaleX(${f.flying ? Math.max(0, Math.min(1, f.proximity)) : 0})`;
     this.hintEl.classList.toggle('hidden', !f.flareHint);
   }
 
@@ -144,6 +203,11 @@ export class Hud {
   }
 
   update(dt: number): void {
+    if (this.shownScore !== this.targetScore) {
+      const step = Math.max(1, Math.abs(this.targetScore - this.shownScore) * Math.min(1, dt * 6));
+      this.shownScore += Math.sign(this.targetScore - this.shownScore) * Math.min(step, Math.abs(this.targetScore - this.shownScore));
+      this.scoreV.textContent = fmt(Math.round(this.shownScore));
+    }
     if (this.gradeTimer > 0) {
       this.gradeTimer -= dt;
       if (this.gradeTimer <= 0) this.gradeEl.classList.remove('show');
@@ -153,4 +217,9 @@ export class Hud {
       if (this.msgTimer <= 0) this.msg.classList.remove('show');
     }
   }
+}
+
+/** 12450 → "12 450" (Swedish-style thin grouping, readable at a glance). */
+export function fmt(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
 }
