@@ -1,5 +1,19 @@
 # PEAKFALL – changelog
 
+## M3 – Tricks, combos & score · 2026-12-17
+- **Kickers** (orange lip) and **rails/boxes** on the course every ~120 m, kept away from cliffs; the slope is calmed around them so hits are predictable (≈1.1–1.6 s of air, 3–4 m high).
+- **Air tricks:** swipe left/right = +180° spin per swipe, swipe up/down = front/back flip, hold the right thumb = grab (drag direction picks INDY/NOSE/TAIL/MELON/METHOD/STALEFISH, holding longer = tweak). Land backwards and you ride switch. Names are built automatically ("SWITCH BACKSIDE 900 MELON", "DOUBLE BACKFLIP INDY").
+- **Landing rules:** still holding a grab or a flip that hasn't come round = crash. Spins within 35° count.
+- **Rails & boxes:** land on or ride onto them, a balance meter appears – steer against the wobble. Nose/tail press on the snow (drag the right thumb up/down, or I/K).
+- **Score:** combo pot × multiplier (number of different tricks), repeats give less (50/25/10 %), 2.5 s timer bar; ride calmly to bank, crash and the pot is lost. Wingsuit flight, proximity and PERFECT FLARE (+1000) keep the combo alive. HUD: score counter, pot ×multiplier, trick feed, balance meter. Sounds: rising ticks, bank chord, bail crunch.
+- Autopilot lines up with kickers/rails, spins and grabs depending on the air it has, and balances on rails; the smoke test now requires landed tricks and a score.
+
+### Decisions
+- One swipe = one 180 (instead of "hold to keep spinning"): easier on a phone and easy to count.
+- A grab only starts if the hold began in the air, so holding for an ollie never turns into an accidental grab that makes you crash.
+- Rails and boxes start low, so you can ride straight onto them or jump on; jumping on sideways gives a boardslide.
+- The multiplier counts distinct trick names; a jump with no trick but more than 1.2 s of air is "BIG AIR" (small points), so big airs still feed the combo.
+
 ## Fix: Home Screen app cut off the rider · 2026-12-17
 Alfred: started from the Home Screen (landscape), only the top of the rider was visible.
 - Cause: iOS Home Screen apps can report a portrait size at launch and skip the resize event after rotating; the canvas kept a tall inline pixel size and overflowed the screen.

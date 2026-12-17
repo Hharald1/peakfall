@@ -15,6 +15,8 @@ const SWIPE_MAX_MS = 350;
 const SPREAD_PX = 70;
 
 export type Swipe = 'up' | 'down' | 'left' | 'right';
+export type GrabDir = 'none' | 'up' | 'down' | 'left' | 'right' | 'diag';
+const DRAG_PX = 28; // thumb drag that picks a grab or a press
 
 export class Input {
   steer = 0;
@@ -178,6 +180,33 @@ export class Input {
   }
 
   /** Current steer from touch or keys. */
+  /** Where the right thumb has been dragged since it went down (grab direction / press). */
+  private holdDrag(): { dx: number; dy: number } | null {
+    for (const [id, start] of this.holdStart) {
+      const p = this.holdPos.get(id);
+      if (p) return { dx: p.x - start.x, dy: p.y - start.y };
+    }
+    return null;
+  }
+
+  grabDir(): GrabDir {
+    const d = this.holdDrag();
+    if (!d || Math.hypot(d.dx, d.dy) < DRAG_PX) return 'none';
+    const ax = Math.abs(d.dx);
+    const ay = Math.abs(d.dy);
+    if (ay > 2 * ax) return d.dy < 0 ? 'up' : 'down';
+    if (ax > 2 * ay) return d.dx < 0 ? 'left' : 'right';
+    return d.dy > 0 ? 'diag' : 'up';
+  }
+
+  press(): 'nose' | 'tail' | null {
+    if (this.keys.has('KeyI')) return 'nose';
+    if (this.keys.has('KeyK')) return 'tail';
+    const d = this.holdDrag();
+    if (!d || Math.abs(d.dy) < DRAG_PX || Math.abs(d.dy) < Math.abs(d.dx)) return null;
+    return d.dy < 0 ? 'nose' : 'tail';
+  }
+
   read(): { steer: number; pitch: number; hold: boolean } {
     let steer = this.steer;
     if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) steer -= 1;

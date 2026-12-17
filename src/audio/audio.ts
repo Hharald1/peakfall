@@ -152,6 +152,25 @@ export class AudioEngine {
     window.setTimeout(() => this.tone(784, 1568, 0.4, 0.3, 'triangle'), 180);
   }
 
+  /** Rising tick: one step higher for every trick in the combo. */
+  tick(count: number): void {
+    const f = 520 * Math.pow(2, Math.min(count - 1, 18) / 12);
+    this.tone(f, f * 1.01, 0.12, 0.22, 'triangle');
+  }
+
+  /** Bank: a bright major chord. */
+  bank(): void {
+    for (const [i, f] of [523.25, 659.25, 783.99, 1046.5].entries()) {
+      window.setTimeout(() => this.tone(f, f, 0.5, 0.18, 'triangle'), i * 40);
+    }
+  }
+
+  /** Lost the combo: a crunchy low drop. */
+  lose(): void {
+    this.tone(300, 70, 0.45, 0.35, 'sawtooth');
+    this.noiseHit(0.3, 0.5, 700);
+  }
+
   start(): void {
     this.tone(440, 880, 0.18, 0.25, 'triangle');
   }

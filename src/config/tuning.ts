@@ -106,6 +106,46 @@ export const tuning = {
     perfectSlowMo: 0.35,
     perfectSlowMoTime: 0.6,
   },
+  tricks: {
+    spinRate: 540, // °/s
+    flipTime: 0.7, // s per flip
+    spinLandTolerance: 35, // ° off a 180 step still lands
+    flipLandTolerance: 45, // ° off upright still lands
+    grabMinHold: 0.12, // s before a hold in the air counts as a grab
+    grabDragPx: 28, // thumb drag that picks a grab direction
+    airPointsAfter: 1.2, // s of air before plain air scores ("BIG AIR")
+    airPointsPerSecond: 120,
+  },
+  rails: {
+    height: 0.7, // m above the snow
+    length: 14,
+    mountRadius: 1.1, // m sideways from the rail that still snaps on (generous)
+    friction: 0.03,
+    drift: 1.6, // how fast you lose balance
+    instability: 2.2, // the further off, the faster you fall
+    control: 3.4, // how strongly steering fixes balance
+    popHeight: 1.0,
+  },
+  kickers: {
+    spacing: 120, // m between possible features
+    height: 2.3, // m lip height
+    length: 9, // m ramp length
+    halfWidth: 4.5,
+  },
+  score: {
+    flip: 600,
+    grab: 150,
+    tweakAfter: 0.3, // s
+    tweakPerSecond: 250,
+    tweakMax: 300,
+    switchBonus: 0.2,
+    rail: 100, // per second
+    press: 50, // per second
+    proximity: 100, // per second × tier multiplier
+    perfectFlare: 1000,
+    comboTime: 2.5, // s of plain riding before the pot is banked
+    repeatDecay: [0.5, 0.25, 0.1],
+  },
   crash: {
     tumbleTime: 1.2,
     tumbleDrag: 2.5,

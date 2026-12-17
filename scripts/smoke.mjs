@@ -46,6 +46,8 @@ try {
   const shots = new Set([2, 12, 30, 55]);
   let flightShots = 0;
   let lastMode = '';
+  let trickShot = false;
+  let grindShot = false;
   let maxCalls = 0;
   for (let t = 0.5; t <= DURATION; t += 0.5) {
     await page.waitForTimeout(500);
@@ -56,6 +58,14 @@ try {
     if (shots.has(t)) {
       await name(`run-${String(t).padStart(2, '0')}s`);
       console.log(`t=${t}s`, JSON.stringify(i));
+    }
+    if (i.mode === 'air' && !trickShot && i.speedKmh > 20) {
+      await name('trick-air');
+      trickShot = true;
+    }
+    if (i.mode === 'grinding' && !grindShot) {
+      await name('grind');
+      grindShot = true;
     }
     if (i.mode === 'wingsuit' && flightShots < 3) {
       // first frames of flight, then mid-flight
@@ -77,6 +87,8 @@ try {
     if (end.distance < 150) errors.push(`rider barely moved: ${end.distance.toFixed(1)} m`);
     if (maxCalls > 150) errors.push(`too many draw calls: ${maxCalls}`);
     if (end.flights < 1) errors.push('autopilot never opened the wingsuit');
+    if (end.tricks < 1) errors.push('autopilot landed no tricks');
+    if (!(end.score > 0)) errors.push('score stayed at 0');
   }
 
   // Title screen screenshot too.

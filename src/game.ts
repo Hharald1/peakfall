@@ -19,8 +19,13 @@ import { Autopilot } from './debug/autopilot';
 import { DebugPanel } from './debug/debugPanel';
 import { FlightFx } from './fx/flightFx';
 import { Features } from './world/features';
+import { ScoreKeeper } from './tricks/scoreKeeper';
+import { fmt } from './ui/hud';
 
 type AppState = 'title' | 'run';
+
+const Y_UP = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 export interface GameOptions {
   autopilot: boolean; // bot rides during the run (smoke test)
@@ -44,6 +49,8 @@ export class Game {
   private autopilot!: Autopilot;
   private flightFx!: FlightFx;
   private features!: Features;
+  private score = new ScoreKeeper();
+  private tricksLanded = 0;
   private slowTimer = 0;
   private slowScale = 1;
   private readonly debug = new DebugPanel();
@@ -58,6 +65,10 @@ export class Game {
   private readonly tmp = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
   private wingBlend = 0;
+  private readonly tiltQ = new THREE.Quaternion();
+  private readonly q1 = new THREE.Quaternion();
+  private readonly q2 = new THREE.Quaternion();
+  private readonly q3 = new THREE.Quaternion();
   private flights = 0;
   private grades: string[] = [];
 
@@ -151,6 +162,8 @@ export class Game {
       state: this.state,
       mode: this.rider.mode,
       flights: this.flights,
+      score: this.score.combo.banked + this.score.combo.pot,
+      tricks: this.tricksLanded,
       grades: this.grades.join(','),
       speedKmh: this.rider.speed * 3.6,
       distance: this.rider.distance,
@@ -162,6 +175,7 @@ export class Game {
   }
 
   private startRun(titleMode = false): void {
+    this.score = new ScoreKeeper();
     this.rider.reset(-8, titleMode ? 10 : 8);
     this.streamer.update(this.rider.pos.x, this.rider.pos.z, Infinity);
     this.camRig.snap(this.rider.pos, this.rider.vel);
@@ -207,12 +221,36 @@ export class Game {
         deploy: g.spread,
         flare: g.swipes.includes('up'),
         roll: g.swipes.includes('left') ? -1 : g.swipes.includes('right') ? 1 : 0,
+        spin: g.swipes.filter((w) => w === 'right').length - g.swipes.filter((w) => w === 'left').length,
+        flip: g.swipes.includes('up') ? 1 : g.swipes.includes('down') ? -1 : 0,
+        grabDir: this.input.grabDir(),
+        press: this.input.press(),
       };
     }
     if (bot) this.input.consumeGestures();
     this.rider.step(dt, input);
+    this.score.step(dt, this.rider, this.rider.events);
+    this.handleScore();
     this.handleEvents();
     this.time += dt;
+  }
+
+  private handleScore(): void {
+    const run = this.state === 'run';
+    for (const e of this.score.combo.events) {
+      if (e.type === 'trick') {
+        this.tricksLanded++;
+        if (run) this.hud.pushFeed(e.points > 0 ? `${e.name}  +${fmt(e.points)}` : e.name);
+        this.audio.tick(e.count);
+      } else if (e.type === 'bank') {
+        if (run) this.hud.pushFeed(`+${fmt(e.amount)} ${strings.banked}`, 'bank');
+        this.audio.bank();
+      } else if (run) {
+        this.hud.pushFeed(strings.comboLost, 'lose');
+        this.audio.lose();
+      }
+    }
+    this.score.combo.events.length = 0;
   }
 
   private handleEvents(): void {
@@ -284,15 +322,20 @@ export class Game {
       const target = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.gamma, -heading, -f.phi - roll, 'YXZ'));
       o.quaternion.slerp(target, Math.min(1, realDt * 12));
     } else {
+      // Tilt to the snow (smoothed), then yaw (spins), flip and press directly so fast spins stay crisp.
       const up = r.mode === 'riding' ? r.normal : this.tmp.set(0, 1, 0);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-      const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading);
-      o.quaternion.slerp(q.multiply(yaw), r.mode === 'riding' ? Math.min(1, realDt * 20) : Math.min(1, realDt * 5));
+      const tilt = this.q1.setFromUnitVectors(Y_UP, up);
+      this.tiltQ.slerp(tilt, r.mode === 'riding' ? Math.min(1, realDt * 20) : Math.min(1, realDt * 5));
+      const yaw = this.q2.setFromAxisAngle(Y_UP, -heading);
+      const pitch = (r.mode === 'air' ? -r.air.flip : 0) + (r.press === 'nose' ? -0.22 : r.press === 'tail' ? 0.22 : 0);
+      const flip = this.q3.setFromAxisAngle(X_AXIS, pitch);
+      o.quaternion.copy(this.tiltQ).multiply(yaw).multiply(flip);
+      if (r.press) o.position.y += 0.18;
     }
     this.wingBlend += ((r.mode === 'wingsuit' ? 1 : 0) - this.wingBlend) * Math.min(1, realDt * 8);
     const speed = r.speed;
     this.visual.setPose({
-      lean: r.mode === 'crashed' ? 0 : r.steer * Math.min(1, speed / 10),
+      lean: r.mode === 'crashed' ? 0 : r.mode === 'grinding' ? r.grind.balance * 2 : r.steer * Math.min(1, speed / 10),
       crouch: r.tuck ? 0.5 + r.charge * 0.5 : 0,
       squash: r.squash,
       air: r.mode === 'air',
@@ -300,6 +343,8 @@ export class Game {
       time: this.time,
       wingsuit: this.wingBlend,
       flare: r.flareTimer > 0 ? 1 : 0,
+      grab: r.mode === 'air' && r.air.grab !== null,
+      switchStance: r.switchStance,
     });
 
     // Carve spray from the board edge.
@@ -321,6 +366,9 @@ export class Game {
     this.audio.update(speed, Math.min(1, r.carve / 10), r.mode === 'riding', r.surface === 'ice');
 
     if (this.state === 'run') this.hud.setStats(speed, r.distance);
+    const c = this.score.combo;
+    this.hud.setScore(c.banked, c.pot, c.multiplier, c.timer / tuning.score.comboTime, this.state === 'run');
+    this.hud.setBalance(this.state === 'run' && r.mode === 'grinding', r.grind.balance);
     this.hud.update(realDt);
 
     this.renderer.render(this.scene, this.camRig.camera);

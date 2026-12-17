@@ -3,6 +3,7 @@
 
 import { tuning, type Surface } from '../config/tuning';
 import { fbm, hash2, valueNoise } from '../core/rng';
+import { createCourse, type Kicker, type Rail } from './course';
 
 const TAU = Math.PI * 2;
 
@@ -23,6 +24,8 @@ export interface TerrainSampler {
   normal(x: number, z: number, out?: Vec3Like): Vec3Like;
   surface(x: number, z: number): Surface;
   spineX(z: number): number;
+  kickersBetween(zMin: number, zMax: number): Kicker[];
+  railsBetween(zMin: number, zMax: number): Rail[];
 }
 
 export interface Vec3Like {
@@ -146,7 +149,9 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     return { offset, canyon, landing };
   };
 
-  const height = (x: number, z: number) => {
+  // Created before baseHeight is called; it only needs baseHeight lazily (rail heights).
+  const course = createCourse(seed, (x, z) => baseHeight(x, z), (z) => spineX(z), (a, b) => cliffsBetween(a, b));
+  const baseHeight = (x: number, z: number): number => {
     const base = z * Math.tan((w.slopeDeg * Math.PI) / 180);
     const dx = x - spineX(z);
     const prof = cliffProfile(z);
@@ -159,8 +164,11 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     const flatFade = 1 - prof.canyon * 0.8; // calmer bumps on landing slopes
     const bumps = w.bumpAmplitude * fbm(x / 14, z / 14, seed + 11, 3);
     const ridges = t > 0.3 ? 9 * fbm(x / 60, z / 60, seed + 5, 2) * Math.min(1, t - 0.3) : 0;
-    return base + prof.offset + wall + (rolls + rollers(z) * sideFade + bumps) * flatFade + ridges;
+    const calm = 1 - course.calm(z);
+    return base + prof.offset + wall + (rolls * (0.4 + 0.6 * calm) + rollers(z) * sideFade * calm + bumps * (0.5 + 0.5 * calm)) * flatFade + ridges;
   };
+
+  const height = (x: number, z: number) => baseHeight(x, z) + course.kickerHeight(x, z);
 
   const normal = (x: number, z: number, out: Vec3Like = { x: 0, y: 1, z: 0 }) => {
     const e = 0.5;
@@ -188,5 +196,5 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     return 'groomed';
   };
 
-  return { height, normal, surface, spineX, cliffsBetween };
+  return { height, normal, surface, spineX, cliffsBetween, kickersBetween: course.kickersBetween, railsBetween: course.railsBetween };
 }
