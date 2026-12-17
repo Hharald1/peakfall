@@ -98,6 +98,8 @@ export class Game {
     this.loop = new FixedLoop({ step: (dt) => this.step(dt), render: (a, dt) => this.render(a, dt) });
 
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => window.setTimeout(() => this.forceResize(), 300));
+    window.visualViewport?.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.setPaused(true);
       else if (this.state === 'title') this.setPaused(false);
@@ -126,7 +128,7 @@ export class Game {
     this.features = new Features(this.terrain);
     this.scene.add(this.features.group);
     if (this.hud) this.makeFlightFx();
-    this.resize();
+    this.forceResize();
   }
 
   private makeFlightFx(): void {
@@ -265,6 +267,7 @@ export class Game {
   }
 
   private render(alpha: number, realDt: number): void {
+    this.resize();
     const r = this.rider;
     if (this.slowTimer > 0) this.slowTimer -= realDt;
     this.loop.timeScale = tuning.time.slowMo * (this.slowTimer > 0 ? this.slowScale : 1);
@@ -354,11 +357,28 @@ export class Game {
     this.renderer.setPixelRatio(this.dpr);
   }
 
+  private viewW = 0;
+  private viewH = 0;
+
+  /**
+   * Match the drawing buffer and camera to the real on-screen size.
+   * The canvas is sized by CSS (100% of the fixed #app), never by inline pixels, because
+   * iOS Home Screen apps can report a stale (portrait) size at launch and miss the
+   * resize event after rotating. render() calls this every frame; it only acts on change.
+   */
   private resize(): void {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.renderer?.setSize(w, h);
+    if (w === this.viewW && h === this.viewH) return;
+    this.viewW = w;
+    this.viewH = h;
+    this.renderer?.setSize(w, h, false);
     this.camRig?.resize(w, h);
+  }
+
+  private forceResize(): void {
+    this.viewW = this.viewH = 0;
+    this.resize();
   }
 
   /** Steps needed by tests/tools that run without rAF. */

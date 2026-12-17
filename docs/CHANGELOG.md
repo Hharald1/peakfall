@@ -1,5 +1,10 @@
 # PEAKFALL – changelog
 
+## Fix: Home Screen app cut off the rider · 2026-12-17
+Alfred: started from the Home Screen (landscape), only the top of the rider was visible.
+- Cause: iOS Home Screen apps can report a portrait size at launch and skip the resize event after rotating; the canvas kept a tall inline pixel size and overflowed the screen.
+- Fix: the canvas is now sized by CSS (100% of the screen), and every frame the game compares the real on-screen size with the drawing buffer and camera and fixes any mismatch. Also listens to `orientationchange` and `visualViewport` resize.
+
 ## M2 – Cliffs & wingsuit · 2026-12-17
 - **Cliff bands** every ~520 m: a near-vertical wall (40–110 m total drop), a steep powder landing slope, then a flatter run-out through a **canyon** (the valley narrows). The course line runs straight through each cliff zone so exits face down the mountain. Boulders cover the cliff faces; orange **exit flags** and a **wind sock** mark every edge.
 - **WINGS**: a pulsing button appears when you're falling with ≥ 12 m of air below you. Also: pull both thumbs apart, or press E. The suit snaps open with a short slow-mo (first time per cliff) and a speed kick so you fly instead of stall.
