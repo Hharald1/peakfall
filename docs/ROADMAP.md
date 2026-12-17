@@ -29,14 +29,14 @@ Goal: Alfred carves down an endless mountain on his iPhone in the very first ses
 ## M2 – Cliffs & wingsuit (the heart)
 Goal: ride → cliff → wings → fly → flare → land → ride, unbroken.
 
-- [ ] Cliff bands (near-vertical faces 30–150 m, rock wall meshes) with steep powder landing slopes; orange exit flags + wind sock; canyon sections with walls
-- [ ] Free-fall detection + WINGS button (≥ 12 m clearance), two-thumb spread gesture, E key
-- [ ] Flight model (energy-based arcade glider): pitch sets glide path, dive = speed, pull up = altitude, banked turns, stall < 70 km/h, tuck dive, barrel roll
-- [ ] Proximity (multi-ray vs heightfield + obstacles): CLOSE/TIGHT/INSANE, points per second, wingtip contrails, edge speed lines, whoosh, slight shake
-- [ ] Ground warning (time-to-impact < 1.2 s): red edge + beep
-- [ ] Landing marker (green/yellow/red), FLARE swipe, PERFECT/CLEAN/SKETCHY/BAIL grading, wings fold, powder explosion, camera dip, slow-mo on PERFECT; speed carries into riding
-- [ ] Rider wingsuit pose + membranes; flight camera (more distance, roll with bank)
-- [ ] Autopilot can fly a basic line and flare (for the smoke test)
+- [x] Cliff bands (near-vertical faces 30–150 m, rock wall meshes) with steep powder landing slopes; orange exit flags + wind sock; canyon sections with walls
+- [x] Free-fall detection + WINGS button (≥ 12 m clearance), two-thumb spread gesture, E key
+- [x] Flight model (energy-based arcade glider): pitch sets glide path, dive = speed, pull up = altitude, banked turns, stall < 70 km/h, tuck dive, barrel roll
+- [x] Proximity (multi-ray vs heightfield + obstacles): CLOSE/TIGHT/INSANE, points per second, wingtip contrails, edge speed lines, whoosh, slight shake
+- [x] Ground warning (time-to-impact < 1.2 s): red edge + beep
+- [x] Landing marker (green/yellow/red), FLARE swipe, PERFECT/CLEAN/SKETCHY/BAIL grading, wings fold, powder explosion, camera dip, slow-mo on PERFECT; speed carries into riding
+- [x] Rider wingsuit pose + membranes; flight camera (more distance, roll with bank)
+- [x] Autopilot can fly a basic line and flare (for the smoke test)
 
 **Done when:** a full cliff-to-landing sequence works 10/10 times without pops or glitches, feels spectacular, and every number is tunable.
 **Playtest (Alfred):** deploy timing, flight speed, turning, how close proximity feels, is the flare window fair?

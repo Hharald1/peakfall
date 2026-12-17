@@ -17,6 +17,8 @@ import { Hud } from './ui/hud';
 import { strings } from './ui/strings';
 import { Autopilot } from './debug/autopilot';
 import { DebugPanel } from './debug/debugPanel';
+import { FlightFx } from './fx/flightFx';
+import { Features } from './world/features';
 
 type AppState = 'title' | 'run';
 
@@ -40,6 +42,10 @@ export class Game {
   private readonly audio = new AudioEngine();
   private readonly hud: Hud;
   private autopilot!: Autopilot;
+  private flightFx!: FlightFx;
+  private features!: Features;
+  private slowTimer = 0;
+  private slowScale = 1;
   private readonly debug = new DebugPanel();
   private readonly loop: FixedLoop;
   private state: AppState = 'title';
@@ -51,6 +57,9 @@ export class Game {
   private readonly renderPos = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
+  private wingBlend = 0;
+  private flights = 0;
+  private grades: string[] = [];
 
   constructor(
     private readonly container: HTMLElement,
@@ -70,6 +79,7 @@ export class Game {
     this.buildWorld();
 
     this.hud = new Hud(container);
+    this.makeFlightFx();
     this.input = new Input(this.renderer.domElement);
     this.input.onTap = () => this.onTap();
     this.input.onThreeFingerTap = () => this.debug.toggle();
@@ -78,6 +88,7 @@ export class Game {
       if (code === 'KeyR' && this.state === 'run') this.startRun();
     };
     this.input.onStick = (o, y, c) => this.hud.setStick(o, y, c);
+    this.hud.onWings = () => this.input.pressWings();
     this.debug.onWorldChange = () => {
       this.buildWorld();
       this.startRun(this.state === 'title');
@@ -104,13 +115,28 @@ export class Game {
 
   private buildWorld(): void {
     if (this.streamer) this.scene.remove(this.streamer.group);
+    if (this.features) this.scene.remove(this.features.group);
+    if (this.flightFx) this.scene.remove(this.flightFx.marker.object);
     this.terrain = createTerrain(tuning.world.seed);
     this.streamer = new TerrainStreamer(this.terrain, tuning.world.seed);
     this.scene.add(this.streamer.group);
     this.rider = new Rider(this.terrain, this.streamer.colliders);
     this.camRig = new CameraRig(this.terrain);
     this.autopilot = new Autopilot(this.terrain);
+    this.features = new Features(this.terrain);
+    this.scene.add(this.features.group);
+    if (this.hud) this.makeFlightFx();
     this.resize();
+  }
+
+  private makeFlightFx(): void {
+    this.flightFx = new FlightFx(this.terrain, this.particles, this.audio, this.hud, this.camRig);
+    this.scene.add(this.flightFx.marker.object);
+  }
+
+  private slowMo(scale: number, seconds: number): void {
+    this.slowScale = scale;
+    this.slowTimer = seconds;
   }
 
   start(): void {
@@ -122,6 +148,8 @@ export class Game {
     return {
       state: this.state,
       mode: this.rider.mode,
+      flights: this.flights,
+      grades: this.grades.join(','),
       speedKmh: this.rider.speed * 3.6,
       distance: this.rider.distance,
       crashes: this.rider.crashes,
@@ -168,8 +196,18 @@ export class Game {
       this.input.consumeRelease();
     } else {
       const r = this.input.read();
-      input = { steer: r.steer, hold: r.hold, released: this.input.consumeRelease() };
+      const g = this.input.consumeGestures();
+      input = {
+        steer: r.steer,
+        pitch: r.pitch,
+        hold: r.hold,
+        released: this.input.consumeRelease(),
+        deploy: g.spread,
+        flare: g.swipes.includes('up'),
+        roll: g.swipes.includes('left') ? -1 : g.swipes.includes('right') ? 1 : 0,
+      };
     }
+    if (bot) this.input.consumeGestures();
     this.rider.step(dt, input);
     this.handleEvents();
     this.time += dt;
@@ -181,16 +219,40 @@ export class Game {
         case 'pop':
           this.audio.pop(e.strength);
           break;
-        case 'land':
+        case 'land': {
           this.audio.thump(e.impact);
-          this.particles.burst(this.rider.pos, this.rider.vel, Math.round(tuning.fx.landingPuff * (e.surface === 'powder' ? 1.6 : 1)), 1 + e.impact / 12);
+          const fromFlight = e.grade !== undefined;
+          const puff = tuning.fx.landingPuff * (e.surface === 'powder' ? 1.6 : 1) * (fromFlight ? 3 : 1);
+          this.particles.burst(this.rider.pos, this.rider.vel, Math.round(puff), 1 + e.impact / 12 + (fromFlight ? 1 : 0));
           this.camRig.kick(Math.min(0.6, e.impact / 25));
+          if (e.grade) {
+            this.grades.push(e.grade);
+            this.camRig.dipDown(1.2);
+            if (this.state === 'run') this.hud.showGrade(e.grade);
+            if (e.grade === 'PERFECT') {
+              this.audio.perfect();
+              this.slowMo(tuning.flare.perfectSlowMo, tuning.flare.perfectSlowMoTime);
+            }
+          }
+          break;
+        }
+        case 'deploy':
+          this.flights++;
+          this.audio.deploy();
+          this.camRig.kick(0.5);
+          this.particles.burst(this.rider.pos, this.rider.vel, 25, 0.6);
+          if (e.first) this.slowMo(tuning.wingsuit.deploySlowMo, tuning.wingsuit.deploySlowMoTime);
+          break;
+        case 'flare':
+          this.audio.flare();
+          break;
+        case 'roll':
           break;
         case 'crash':
           this.audio.crash();
           this.particles.burst(this.rider.pos, this.rider.vel, 90, 1.4);
           this.camRig.kick(0.8);
-          if (this.state === 'run') this.hud.flash(strings.crashed);
+          if (this.state === 'run' && e.reason !== 'bail') this.hud.flash(strings.crashed);
           break;
         case 'respawn':
           this.camRig.snap(this.rider.pos, this.rider.vel);
@@ -204,17 +266,27 @@ export class Game {
 
   private render(alpha: number, realDt: number): void {
     const r = this.rider;
-    this.loop.timeScale = tuning.time.slowMo;
+    if (this.slowTimer > 0) this.slowTimer -= realDt;
+    this.loop.timeScale = tuning.time.slowMo * (this.slowTimer > 0 ? this.slowScale : 1);
     this.renderPos.lerpVectors(r.prevPos, r.pos, alpha);
     const heading = r.prevHeading + (r.heading - r.prevHeading) * alpha;
 
     // Rider visual: yaw from heading, tilt to the slope normal.
     const o = this.visual.object;
     o.position.copy(this.renderPos);
-    const up = r.mode === 'riding' ? r.normal : this.tmp.set(0, 1, 0);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-    const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading);
-    o.quaternion.slerp(q.multiply(yaw), r.mode === 'riding' ? Math.min(1, realDt * 20) : Math.min(1, realDt * 5));
+    if (r.mode === 'wingsuit') {
+      // Flight attitude: yaw, pitch along the flight path, bank, plus barrel roll.
+      const f = r.flight;
+      const roll = r.rollTimer > 0 ? r.rollDir * Math.PI * 2 * (1 - r.rollTimer / tuning.wingsuit.barrelRollTime) : 0;
+      const target = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.gamma, -heading, -f.phi - roll, 'YXZ'));
+      o.quaternion.slerp(target, Math.min(1, realDt * 12));
+    } else {
+      const up = r.mode === 'riding' ? r.normal : this.tmp.set(0, 1, 0);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading);
+      o.quaternion.slerp(q.multiply(yaw), r.mode === 'riding' ? Math.min(1, realDt * 20) : Math.min(1, realDt * 5));
+    }
+    this.wingBlend += ((r.mode === 'wingsuit' ? 1 : 0) - this.wingBlend) * Math.min(1, realDt * 8);
     const speed = r.speed;
     this.visual.setPose({
       lean: r.mode === 'crashed' ? 0 : r.steer * Math.min(1, speed / 10),
@@ -223,6 +295,8 @@ export class Game {
       air: r.mode === 'air',
       tumble: r.mode === 'crashed' ? 1 - r.crashTimer / tuning.crash.tumbleTime : 0,
       time: this.time,
+      wingsuit: this.wingBlend,
+      flare: r.flareTimer > 0 ? 1 : 0,
     });
 
     // Carve spray from the board edge.
@@ -239,6 +313,8 @@ export class Game {
     this.camRig.update(this.renderPos, r.vel, realDt);
     this.sky.update(this.camRig.camera, this.renderPos);
     this.streamer.update(r.pos.x, r.pos.z, 2);
+    this.features.update(r.pos.z, tuning.world.viewDistance, this.time);
+    this.flightFx.update(r, this.renderPos, realDt, this.time, this.state === 'run');
     this.audio.update(speed, Math.min(1, r.carve / 10), r.mode === 'riding', r.surface === 'ice');
 
     if (this.state === 'run') this.hud.setStats(speed, r.distance);

@@ -133,7 +133,7 @@ export class TerrainStreamer {
     mesh.receiveShadow = true;
     this.group.add(mesh);
     const props = generateTileProps(ix, iz, this.terrain, this.seed);
-    for (const p of props) this.colliders.add(p);
+    for (const p of props) if (p.radius > 0) this.colliders.add(p);
     this.tiles.set(key, { key, mesh, props });
     this.propsDirty = true;
   }

@@ -10,12 +10,16 @@ export interface RiderPose {
   air: boolean;
   tumble: number; // 0..1 crash tumble progress (0 = not crashed)
   time: number;
+  wingsuit: number; // 0..1 blend into the flying pose
+  flare: number; // 0..1 flare (body pitches up)
 }
 
 export interface RiderVisual {
   readonly object: THREE.Object3D;
   setPose(pose: RiderPose): void;
 }
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const COLORS = {
   jacket: 0xf26a1b,
@@ -44,6 +48,10 @@ export class PrimitiveRider implements RiderVisual {
   private legR: THREE.Mesh;
   private armL = new THREE.Group();
   private armR = new THREE.Group();
+  private membranes: THREE.Mesh;
+  private standQ = new THREE.Quaternion();
+  private flyQ = new THREE.Quaternion();
+  private flareQ = new THREE.Quaternion();
 
   constructor() {
     // Board along local −Z (direction of travel).
@@ -107,6 +115,29 @@ export class PrimitiveRider implements RiderVisual {
     }
     // Open the stance a bit toward the direction of travel.
     this.body.rotation.y = -0.35;
+    this.standQ.copy(this.body.quaternion);
+    // Flying pose: head forward (−Z), chest (+X in body space) facing down.
+    const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
+    this.flyQ.setFromRotationMatrix(m);
+    this.flareQ.copy(this.flyQ).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.9));
+
+    // Wingsuit membranes: arm wings (shoulder → hand → hip) and a leg wing.
+    const v = (x: number, y: number, z: number) => [x, y, z];
+    const tris = [
+      ...v(0, 1.38, -0.3), ...v(0, 1.38, -1.0), ...v(0, 0.55, -0.24),
+      ...v(0, 1.38, 0.3), ...v(0, 1.38, 1.0), ...v(0, 0.55, 0.24),
+      ...v(0, 0.75, -0.24), ...v(0, 0.02, -0.42), ...v(0, 0.02, 0.42),
+      ...v(0, 0.75, -0.24), ...v(0, 0.02, 0.42), ...v(0, 0.75, 0.24),
+    ];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+    geo.computeVertexNormals();
+    this.membranes = new THREE.Mesh(
+      geo,
+      new THREE.MeshLambertMaterial({ color: COLORS.jacket, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
+    );
+    this.membranes.visible = false;
+    this.hips.add(this.membranes);
   }
 
   setPose(p: RiderPose): void {
@@ -119,11 +150,7 @@ export class PrimitiveRider implements RiderVisual {
     this.torso.rotation.z = -crouch * 0.45; // lean forward over the toes
 
     // Carve lean: the whole body tilts into the turn; the board edges.
-    this.object.rotation.z = 0; // game sets yaw; roll applied via body + board
-    this.body.rotation.z = 0;
-    this.body.rotation.x = 0;
     const lean = Math.max(-1, Math.min(1, p.lean)) * 0.32;
-    this.body.rotation.z = -lean;
     this.board.rotation.z = -lean * 0.6;
 
     // Arms balance: counter the lean, flap a bit in the air.
@@ -132,9 +159,31 @@ export class PrimitiveRider implements RiderVisual {
     this.armR.rotation.x = 0.4 - lean * 0.8 - flap;
     this.armL.rotation.z = this.armR.rotation.z = 0.25 + crouch * 0.4;
 
+    // Wingsuit: blend the body to lying flat, arms and legs spread, membranes out.
+    if (p.wingsuit > 0.001) {
+      const target = p.flare > 0 ? this.flareQ : this.flyQ;
+      this.body.quaternion.slerpQuaternions(this.standQ, target, p.wingsuit);
+      const flutter = Math.sin(p.time * 40) * 0.03;
+      this.armL.rotation.set((Math.PI / 2) * p.wingsuit + flutter, 0, 0);
+      this.armR.rotation.set((-Math.PI / 2) * p.wingsuit - flutter, 0, 0);
+      this.legL.rotation.x = 0.25 * p.wingsuit;
+      this.legR.rotation.x = -0.25 * p.wingsuit;
+      this.membranes.visible = p.wingsuit > 0.5;
+      this.membranes.scale.set(1, 1, 0.3 + 0.7 * p.wingsuit + flutter);
+      this.board.rotation.z = 0;
+    } else {
+      this.body.quaternion.copy(this.standQ);
+      this.legL.rotation.x = this.legR.rotation.x = 0;
+      this.membranes.visible = false;
+    }
+
     // Crash tumble: spin the whole rider.
+    if (p.wingsuit <= 0.001) {
+      // Carve lean: the body tilts into the turn (after the stance rotation).
+      this.body.rotateOnWorldAxis(Z_AXIS, -lean);
+    }
     if (p.tumble > 0) {
-      this.body.rotation.x = p.tumble * Math.PI * 4;
+      this.body.rotateX(p.tumble * Math.PI * 4);
       this.board.rotation.x = p.tumble * Math.PI * 4;
     } else {
       this.board.rotation.x = 0;

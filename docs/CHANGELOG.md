@@ -1,5 +1,18 @@
 # PEAKFALL – changelog
 
+## M2 – Cliffs & wingsuit · 2026-12-17
+- **Cliff bands** every ~520 m: a near-vertical wall (40–110 m total drop), a steep powder landing slope, then a flatter run-out through a **canyon** (the valley narrows). The course line runs straight through each cliff zone so exits face down the mountain. Boulders cover the cliff faces; orange **exit flags** and a **wind sock** mark every edge.
+- **WINGS**: a pulsing button appears when you're falling with ≥ 12 m of air below you. Also: pull both thumbs apart, or press E. The suit snaps open with a short slow-mo (first time per cliff) and a speed kick so you fly instead of stall.
+- **Flight model** (energy-based glider): left thumb up = pull up, down = dive, sideways = bank and turn; hold right thumb = arms in, dive faster; swipe left/right = barrel roll. Neutral glide ≈ 3:1 at ~160 km/h, 110–220 km/h range, stall under 70 km/h (pull up while stalled and you tumble).
+- **Proximity** (7 rays + trees): CLOSE / TIGHT x2 / INSANE x4 on the HUD, wingtip contrails, speed lines, whoosh, a little shake. **Ground warning** under 1.2 s to impact: red edge + beep.
+- **Landing**: a ring on the snow shows where you'll touch down, green/yellow/red for how a flare *now* would land. **Swipe up = FLARE** (or I). PERFECT / CLEAN / SKETCHY / BAIL; PERFECT gives slow-mo, a speed boost and a chord. Wings fold, powder explodes, camera dips, and you ride on at the same speed. Flight camera: further back, rolls with the bank, wider FOV.
+- Autopilot now opens the wings, glides, dives and flares; the smoke test checks that it flies.
+
+### Decisions
+- **Flare = committed settle:** while flaring the suit stops gliding and your speed into the slope settles to ~1.5 m/s. Flare too early and it runs out before the snow (the marker turns yellow).
+- **Angle error** for landings is how far you point away from straight down the slope, scaled by steepness – landing across a steep slope is hard, on the flat run-out direction barely matters. Hitting a wall is always a BAIL.
+- Each passed cliff leaves the mountain lower (prefix sums), so the terrain stays continuous forever.
+
 ## Feedback round 1 · 2026-12-17
 Alfred: "Gillar hoppen, styrningen är väldigt konstig, han hamnar i snön ifall man styr tillräckligt mycket – där måste finnas en max styrning."
 - **Max steering:** the thumb now sets a carve angle relative to the course direction, capped at `riding.maxCarveDeg` (62°). Before, holding the stick turned the board round and round until it was across or up the hill and stopped. Let go and the board swings back down the line.

@@ -14,6 +14,7 @@ function plainSlope(deg = 21): TerrainSampler {
     normal: (_x, _z, out = { x: 0, y: 0, z: 0 }) => Object.assign(out, { x: 0, y: 1 / len, z: -s / len }),
     surface: () => 'groomed',
     spineX: () => 0,
+    cliffsBetween: () => [],
   };
 }
 

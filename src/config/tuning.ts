@@ -49,10 +49,73 @@ export const tuning = {
     maxImpact: { groomed: 13, powder: 18, ice: 10 }, // m/s into the slope
     squashPerImpact: 0.045,
   },
+  cliffs: {
+    spacing: 520, // m between cliff bands (average)
+    firstAt: 260, // m from the start to the first cliff
+    minDrop: 40, // m total drop (wall + landing slope)
+    maxDrop: 110,
+    wallShare: 0.55, // share of the drop that is the near-vertical wall
+    wallLength: 5, // m horizontal length of the wall (near vertical)
+    landingSlopeFactor: 1.2, // landing slope length = factor × drop (≈37°)
+    runoutFactor: 3, // flatter run-out length = factor × drop
+    runoutFlatten: 0.2, // how much flatter the run-out is than the base slope
+    canyonNarrowing: 0.45, // valley half-width multiplier below the cliff (canyon)
+  },
+  wingsuit: {
+    minClearance: 12, // m of air under you before WINGS can open
+    gammaMinDeg: -60, // steepest dive
+    gammaMaxDeg: 8, // max pull-up
+    gammaGlideDeg: -18.4, // neutral glide path (≈ 3:1)
+    drag: 0.00153, // k in ds/dt = −g sinγ − k s² (best glide ≈ 160 km/h)
+    tuckDrag: 0.0009, // arms in: dive faster
+    tuckGammaBiasDeg: -14,
+    pitchResponse: 1.6, // how fast γ follows the target (1/s at reference speed)
+    refSpeed: 45, // m/s
+    maxBankDeg: 55,
+    bankResponse: 4,
+    stallSpeed: 19.4, // m/s (70 km/h)
+    stallTumbleTime: 0.8, // s of pulling up while stalled before you tumble
+    minSpeed: 14,
+    maxSpeed: 62, // m/s (≈ 220 km/h)
+    deploySlowMo: 0.35,
+    deploySlowMoTime: 0.6,
+    barrelRollTime: 0.6,
+  },
+  proximity: {
+    range: 20, // m ray length
+    close: 15,
+    tight: 7,
+    insane: 3,
+    warnTime: 1.2, // s to impact before the red warning
+  },
+  flare: {
+    showMarkerBelow: 25, // m above ground
+    duration: 0.9, // s the flare acts
+    normalDamping: 5.5, // 1/s: how fast the flare kills speed into the slope
+    settleSpeed: 1.5, // m/s: soft sink toward the snow while flaring
+    speedLoss: 0.12, // share of speed lost by a full flare
+    perfectNormal: 4, // m/s into the slope
+    perfectAngleDeg: 12,
+    cleanNormal: 8,
+    cleanAngleDeg: 24,
+    sketchyNormal: 12,
+    sketchyAngleDeg: 35,
+    powderBonus: 1.3, // thresholds × this on powder
+    hardPenalty: 0.75, // thresholds × this on ice/rock
+    perfectBoost: 1.1, // speed × this after a PERFECT flare
+    perfectSlowMo: 0.35,
+    perfectSlowMoTime: 0.6,
+  },
   crash: {
     tumbleTime: 1.2,
     tumbleDrag: 2.5,
     safePointInterval: 0.8, // s between saved safe points
+  },
+  flightCamera: {
+    distance: 7,
+    height: 1.8,
+    maxRollDeg: 15,
+    fovMax: 88,
   },
   camera: {
     distance: 6.2,

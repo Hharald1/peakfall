@@ -49,6 +49,19 @@ export function generateTileProps(ix: number, iz: number, terrain: TerrainSample
   };
   place('tree', p.treesPerChunk * 2);
   place('rock', p.rocksPerChunk * 2);
+
+  // Big boulders along cliff walls so the steep faces read as rock, not stretched snow.
+  for (const c of terrain.cliffsBetween(iz * size, (iz + 1) * size)) {
+    const zFace = c.z0 - c.wallEnd * 0.5;
+    if (zFace < iz * size || zFace >= (iz + 1) * size) continue;
+    for (let x = ix * size; x < (ix + 1) * size; x += 5) {
+      const jitter = rng();
+      const z = zFace + (rng() - 0.5) * c.wallEnd;
+      const scale = 2.2 + jitter * 2.5;
+      // Sit the boulder lower on the face so the edge stays clean to ride off.
+      out.push({ kind: 'rock', x: x + rng() * 3, y: terrain.height(x, z) - scale * 0.6, z, scale, rot: rng() * 6.28, radius: 0 });
+    }
+  }
   return out;
 }
 
