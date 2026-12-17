@@ -129,14 +129,14 @@ export class Hud {
   }
 
   /** A line in the trick feed; kind colors it. */
-  pushFeed(text: string, kind: 'trick' | 'bank' | 'lose' = 'trick'): void {
+  pushFeed(text: string, kind: 'trick' | 'bank' | 'lose' | 'boost' = 'trick'): void {
     const el = document.createElement('div');
     el.className = `item ${kind}`;
     el.textContent = text;
     this.feedEl.prepend(el);
     while (this.feedEl.children.length > 3) this.feedEl.lastElementChild?.remove();
-    window.setTimeout(() => el.classList.add('fade'), kind === 'trick' ? 1600 : 2200);
-    window.setTimeout(() => el.remove(), kind === 'trick' ? 2200 : 2800);
+    window.setTimeout(() => el.classList.add('fade'), kind === 'trick' || kind === 'boost' ? 1600 : 2200);
+    window.setTimeout(() => el.remove(), kind === 'trick' || kind === 'boost' ? 2200 : 2800);
   }
 
   setBalance(show: boolean, balance: number): void {

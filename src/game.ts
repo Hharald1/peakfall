@@ -24,6 +24,8 @@ import { fmt } from './ui/hud';
 
 type AppState = 'title' | 'run';
 
+/** Carve-boost spark colours per level. */
+const BOOST_COLORS = [0x6fd3ff, 0xffa53a, 0xff5ad8];
 const Y_UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
@@ -51,6 +53,7 @@ export class Game {
   private features!: Features;
   private score = new ScoreKeeper();
   private tricksLanded = 0;
+  private boosts = 0;
   private slowTimer = 0;
   private slowScale = 1;
   private readonly debug = new DebugPanel();
@@ -164,6 +167,7 @@ export class Game {
       flights: this.flights,
       score: this.score.combo.banked + this.score.combo.pot,
       tricks: this.tricksLanded,
+      boosts: this.boosts,
       grades: this.grades.join(','),
       speedKmh: this.rider.speed * 3.6,
       distance: this.rider.distance,
@@ -294,6 +298,18 @@ export class Game {
           this.camRig.kick(0.8);
           if (this.state === 'run' && e.reason !== 'bail') this.hud.flash(strings.crashed);
           break;
+        case 'charge':
+          this.audio.charge(e.level);
+          break;
+        case 'boost':
+          this.boosts++;
+          this.audio.boost(e.level);
+          this.camRig.kick(0.15 + 0.08 * e.level);
+          this.particles.setTint(BOOST_COLORS[e.level - 1]);
+          this.particles.burst(this.rider.pos, this.rider.vel, 12 + 8 * e.level, 0.6);
+          this.particles.setTint();
+          if (this.state === 'run') this.hud.pushFeed(strings.boost[e.level - 1], 'boost');
+          break;
         case 'respawn':
           this.camRig.snap(this.rider.pos, this.rider.vel);
           break;
@@ -354,7 +370,17 @@ export class Game {
       const amount = Math.min(1, (0.15 + carve) * (speed / 20)) * powder;
       r.forward(this.side);
       this.side.set(-this.side.z, 0, this.side.x).multiplyScalar(-Math.sign(r.steer || 1));
-      this.particles.spray(this.renderPos, r.vel, this.side, amount, tuning.fx.sprayRate, realDt);
+      // A charged carve sprays coloured sparks (blue → orange → pink), like a drift.
+      const level = r.carveLevel;
+      if (level > 0) this.particles.setTint(BOOST_COLORS[level - 1]);
+      this.particles.spray(this.renderPos, r.vel, this.side, Math.max(amount, level > 0 ? 0.5 : 0), tuning.fx.sprayRate, realDt);
+      this.particles.setTint();
+    }
+    // Boost trail behind the board.
+    if (r.mode === 'riding' && r.boostTimer > 0) {
+      this.particles.setTint(0xffd27a);
+      this.particles.trail(this.renderPos, 3);
+      this.particles.setTint();
     }
     this.particles.update(realDt);
 

@@ -8,17 +8,27 @@ export class SnowParticles {
   readonly points: THREE.Points;
   private pos = new Float32Array(MAX * 3);
   private vel = new Float32Array(MAX * 3);
+  private col = new Float32Array(MAX * 3).fill(1);
+  private tint = new THREE.Color(1, 1, 1);
   private life = new Float32Array(MAX);
   private maxLife = new Float32Array(MAX);
   private next = 0;
   private emitAcc = 0;
   private geo: THREE.BufferGeometry;
+  private colorDirty = false;
+
+  /** Colour for the particles spawned next (white snow by default; carve-boost sparks). */
+  setTint(hex = 0xffffff): void {
+    this.tint.setHex(hex);
+  }
 
   constructor() {
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({
       color: 0xffffff,
+      vertexColors: true,
       map: softDot(),
       alphaTest: 0.02,
       size: 0.24,
@@ -38,6 +48,8 @@ export class SnowParticles {
     this.next = (this.next + 1) % MAX;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx, vy, vz], i * 3);
+    this.col.set([this.tint.r, this.tint.g, this.tint.b], i * 3);
+    this.colorDirty = true;
     this.life[i] = life;
     this.maxLife[i] = life;
   }
@@ -103,6 +115,10 @@ export class SnowParticles {
       this.pos[j + 2] += this.vel[j + 2] * dt;
     }
     (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    if (this.colorDirty) {
+      (this.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+      this.colorDirty = false;
+    }
   }
 }
 

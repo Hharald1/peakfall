@@ -45,7 +45,9 @@ export type RiderEvent =
   | { type: 'deploy'; first: boolean }
   | { type: 'flare' }
   | { type: 'roll'; dir: number }
-  | { type: 'respawn' };
+  | { type: 'respawn' }
+  | { type: 'charge'; level: number } // carve held long enough for the next boost level
+  | { type: 'boost'; level: number }; // carve released: speed kick
 
 const UP = new Vector3(0, 1, 0);
 const tmpN = new Vector3();
@@ -69,6 +71,10 @@ export class Rider {
   tuck = false;
   charge = 0;
   carve = 0; // sideways slip removed this step (m/s²) – drives spray and scrape
+  carveCharge = 0; // s the current carve has been held (drift-style boost)
+  private carveSide = 0; // −1 / +1 side of the held carve, 0 = none
+  boostTimer = 0; // s of boost push left
+  private boostAccel = 0;
   surface: Surface = 'groomed';
   airTime = 0;
   crashTimer = 0;
@@ -116,6 +122,9 @@ export class Rider {
     this.alongSlope(speed);
     this.mode = 'riding';
     this.charge = 0;
+    this.carveCharge = 0;
+    this.carveSide = 0;
+    this.boostTimer = 0;
     this.crashTimer = 0;
     this.airTime = 0;
     this.distance = 0;
@@ -201,6 +210,8 @@ export class Rider {
       this.heading += diff * Math.min(1, 2.5 * (1 - speed / r.minSpeedForGrip) * dt);
     }
 
+    this.stepCarveBoost(dt, speed);
+
     // Gravity, then the snow pushes back (remove the into-surface component).
     this.vel.y -= g * dt;
     const vn = this.vel.dot(n);
@@ -231,6 +242,13 @@ export class Rider {
     if (v > 1e-4) {
       const decel = r.friction[surf] * g * Math.max(0, n.y) + k * v * v;
       this.vel.multiplyScalar(Math.max(0, v - decel * dt) / v);
+    }
+
+    // Carve boost push along the board.
+    if (this.boostTimer > 0) {
+      const push = Math.min(dt, this.boostTimer);
+      this.vel.addScaledVector(f, this.boostAccel * push);
+      this.boostTimer -= dt;
     }
 
     // Nose/tail press: hold the right thumb and drag it up/down.
@@ -488,7 +506,40 @@ export class Rider {
     this.events.push({ type: 'land', impact, surface: this.surface });
   }
 
+  /** Current carve-boost level (0 = not charged yet). */
+  get carveLevel(): number {
+    return tuning.boost.levelTimes.filter((t) => this.carveCharge >= t).length;
+  }
+
+  /**
+   * Drift-style boost: hold a deep carve to charge (levels at levelTimes),
+   * then switch edge or straighten out to cash it in as a short speed kick.
+   */
+  private stepCarveBoost(dt: number, speed: number): void {
+    const B = tuning.boost;
+    const angle = wrapAngle(this.heading - this.courseHeading());
+    const side = Math.abs(angle) >= (B.minCarveDeg * Math.PI) / 180 && speed >= B.minSpeed ? Math.sign(angle) : 0;
+    if (side !== 0 && side === this.carveSide) {
+      const before = this.carveLevel;
+      this.carveCharge += dt;
+      const after = this.carveLevel;
+      if (after > before) this.events.push({ type: 'charge', level: after });
+      return;
+    }
+    const level = this.carveLevel;
+    if (this.carveSide !== 0 && level > 0) {
+      this.boostTimer = B.time;
+      this.boostAccel = B.speeds[level - 1] / B.time;
+      this.events.push({ type: 'boost', level });
+    }
+    this.carveSide = side;
+    this.carveCharge = 0;
+  }
+
   private takeOff(): void {
+    // Leaving the snow drops an uncashed carve charge.
+    this.carveCharge = 0;
+    this.carveSide = 0;
     this.mode = 'air';
     this.airTime = 0;
     this.air.start(this.switchStance);
