@@ -115,6 +115,14 @@ describe('rider animation flows', () => {
     expect(m.touchingFrames).toBe(0);
   });
 
+  it('braking: the board swings across and back without pops, the body follows smoothly', () => {
+    const m = watch(21, 60 * 5, (i) => ({ brake: i >= 60 && i < 150 ? 1 : 0, steer: i >= 200 ? thumb(i - 200, 60, 1) : 0 }));
+    show('brake and go', m);
+    expect(m.maxTurnJerk).toBeLessThan(1.5);
+    expect(m.maxPointJerk).toBeLessThan(0.06);
+    expect(m.touchingFrames).toBeLessThan(60 * 5); // no hand dragging through the brake
+  });
+
   it('a 180 lands switch without the body snapping around', () => {
     let popAt = -1;
     const m = watch(4, 220, (i, r) => {

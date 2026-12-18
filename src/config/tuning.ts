@@ -26,16 +26,15 @@ export const tuning = {
   },
   riding: {
     gravity: 9.81,
-    friction: { groomed: 0.045, powder: 0.11, ice: 0.02 },
-    grip: { groomed: 7.5, powder: 5.0, ice: 2.2 }, // how fast sideways slip is removed (1/s)
-    carveEfficiency: 0.86, // share of removed sideways speed that turns into forward speed
+    friction: { groomed: 0.045, powder: 0.11, ice: 0.02 }, // gliding along the board
     drag: 0.0105, // air drag k in a = k v²
     tuckDrag: 0.0047,
     turnRate: 2.6, // rad/s the board turns toward the wanted carve angle (low speed)
     maxCarveDeg: 62, // max steering: biggest carve angle away from straight down the course
     steerCurve: 1.6, // >1 = progressive: small drags turn gently, only big drags turn hard
     steerEase: 6, // 1/s how softly the board settles on its angle (higher = snappier)
-    carveThreshold: 0.72, // stick deflection (0..1) where a real carve starts (deep lean, hand in the snow, boost)
+    turnAccel: 40, // rad/s² how quickly the board starts and stops turning (no instant swings)
+    carveThreshold: 0.72, // stick deflection (0..1) where a real carve starts (deep lean, hand in the snow, board bends)
     highSpeedTurnFactor: 0.55, // turn rate multiplier at 25 m/s
     steerResponse: 14, // how fast actual steer follows input (1/s) – ~0.25 s full carve
     snapTolerance: 0.06, // m, max gap still treated as ground contact
@@ -50,12 +49,30 @@ export const tuning = {
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
   },
-  boost: {
-    minCarveDeg: 30, // hold the board at least this far across the course to charge
-    minSpeed: 8, // m/s
-    levelTimes: [0.7, 1.5, 2.4], // s of held carve for boost level 1 / 2 / 3
-    speeds: [3.5, 6, 9], // m/s gained per level when you switch edge or straighten out
-    time: 0.6, // s the boost pushes
+  carving: {
+    // Real carving: the edge holds the turn without costing speed; a board that slides
+    // sideways (a skid) scrapes speed away. See src/player/edge.ts.
+    minRadius: 3.5, // m, tightest arc the board can carve (its sidecut on a high edge)
+    grip: { groomed: 2.2, powder: 1.6, ice: 0.8 }, // g the edge holds: how sharp you can carve at speed
+    slipDeg: 3, // steering hard, the board may lead its path by this much (a touch of skid, a little speed lost)
+    scrape: { groomed: 0.75, powder: 1.0, ice: 0.3 }, // g a board sliding right across scrapes (the brake)
+    skidAngleDeg: 35, // board this far across its path = sliding, not carving
+    flexTime: 0.9, // s of hard carving to bend the board fully
+    flexLoad: 1.2, // g of edge load that bends the board at full rate
+    flexRelax: 0.5, // s for the bend to fade once you stop carving
+    minFlex: 0.3, // bend needed for a rebound at the edge change
+    reboundSpeed: 1.0, // m/s kick into the next turn after a full bend
+    reboundTime: 0.25, // s the rebound pushes
+    reboundMinSpeed: 6, // m/s
+  },
+  brake: {
+    // Pull the left stick back: the board swings across and skids on its edge ("kasa").
+    deadZone: 0.25, // how far back (0..1) before braking starts
+    angleDeg: 80, // board this far across its path while braking
+    turnRate: 4.5, // rad/s the board swings across
+    light: 0.5, // edge pressure just past the dead zone (× carving.scrape)
+    hard: 1.4, // edge pressure with the stick all the way back
+    leanDeg: 30, // lean into the hill at full brake (visual)
   },
   landing: {
     maxAngleDeg: 35, // board vs velocity (switch allowed)

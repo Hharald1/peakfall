@@ -165,19 +165,12 @@ export class AudioEngine {
     }
   }
 
-  /** Carve boost charged one level higher: a short bright blip, higher each level. */
-  charge(level: number): void {
-    const f = 660 * Math.pow(2, (level - 1) * 4 / 12);
-    this.tone(f, f * 1.5, 0.1, 0.2, 'square');
+  /** Rebound at the edge change: a soft snap and a short whoosh of snow. */
+  rebound(strength: number): void {
+    this.noiseHit(0.22, 0.12 + 0.18 * strength, 2600);
+    this.tone(140, 260, 0.16, 0.08 + 0.1 * strength, 'triangle');
   }
 
-  /** Carve boost released: a rising whoosh. */
-  boost(level: number): void {
-    this.noiseHit(0.4, 0.3 + 0.15 * level, 2000 + 800 * level);
-    this.tone(180, 360 + 120 * level, 0.35, 0.25, 'sawtooth');
-  }
-
-  /** Lost the combo: a crunchy low drop. */
   lose(): void {
     this.tone(300, 70, 0.45, 0.35, 'sawtooth');
     this.noiseHit(0.3, 0.5, 700);

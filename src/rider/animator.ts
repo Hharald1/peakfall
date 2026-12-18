@@ -46,6 +46,8 @@ export class RiderAnimator {
   private readonly flare = new Smooth();
   private readonly spin = new Smooth();
   private readonly omega = new Smooth();
+  private readonly brake = new Smooth();
+  private brakeSide = -1; // last side he swung the board to brake (stays while the brake eases out)
   private readonly facing = new Smooth(1);
   private readonly squash = new Spring();
   private readonly flyEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -70,7 +72,7 @@ export class RiderAnimator {
 
   /** Jump straight to the rider's state (start of a run, respawn). */
   reset(): void {
-    for (const s of [this.bank, this.carve, this.crouch, this.tuck, this.flipTurn, this.air, this.grab, this.tweak, this.press, this.rail, this.steer, this.wing, this.flare, this.spin, this.omega]) s.snap(0);
+    for (const s of [this.bank, this.carve, this.crouch, this.tuck, this.flipTurn, this.air, this.grab, this.tweak, this.press, this.rail, this.steer, this.wing, this.flare, this.spin, this.omega, this.brake]) s.snap(0);
     this.squash.snap(0);
     this.yawOffset = 0;
     this.posOffset.set(0, 0, 0);
@@ -118,12 +120,17 @@ export class RiderAnimator {
     const light = Math.min(1, Math.abs(s) / R.carveThreshold) * speedT;
     const turn = riding ? wrapAngle(r.heading - r.prevHeading) / SIM_DT : 0;
     const omega = this.omega.update(turn, 0.12, dt);
+    // Brake: he sits into the hill on the edge he skids on, less as he slows down.
+    if (r.brakeSide !== 0) this.brakeSide = r.brakeSide;
+    const brake = this.brake.update(riding ? r.brake : 0, 0.1, dt);
     let bankTarget = Math.sign(s) * (R.lightLeanDeg * light + (R.maxLeanDeg - R.lightLeanDeg) * deep) * DEG;
-    bankTarget += Math.atan((r.speed * omega) / R.gravity) * 0.25 * speedT;
+    bankTarget += Math.atan((r.speed * omega) / R.gravity) * 0.25 * speedT * (1 - brake); // not from the brake swing
+    const brakeLean = this.brakeSide * tuning.brake.leanDeg * DEG * smoothstep(1, 6, r.speed);
+    bankTarget += (brakeLean - bankTarget) * brake;
     if (r.mode === 'grinding') bankTarget = r.grind.balance * 0.3;
     const maxLean = R.maxLeanDeg * DEG;
     const bank = this.bank.update(Math.max(-maxLean, Math.min(maxLean, bankTarget)), R.leanSmoothTime, dt);
-    const carve = this.carve.update(deep, 0.16, dt);
+    const carve = this.carve.update(Math.max(deep * (1 - brake), 0.4 * brake), 0.16, dt);
 
     // --- Flips: turn 90° to face down the hill, tuck, flip around the middle of the body.
     const flipping = inAir && (Math.abs(r.air.flipTarget - r.air.flip) > 0.05 || Math.abs(wrapAngle(r.air.flip)) > 0.35);
@@ -192,7 +199,7 @@ export class RiderAnimator {
     const rail = this.rail.update(r.mode === 'grinding' ? 1 : 0, 0.08, dt);
     const charge = riding && r.tuck ? 0.45 + 0.55 * r.charge : 0;
     const crouch = this.crouch.update(
-      Math.max(charge, carve * 0.5, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.25 : 0, rail * 0.3),
+      Math.max(charge, carve * 0.5, brake * 0.55, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.25 : 0, rail * 0.3),
       0.1,
       dt,
     );
@@ -222,6 +229,7 @@ export class RiderAnimator {
       squash,
       tuck,
       carve,
+      brake,
       bank,
       steer,
       air,

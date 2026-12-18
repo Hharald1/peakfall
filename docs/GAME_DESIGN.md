@@ -38,14 +38,14 @@ Liggande läge. Vänster halva av skärmen styr, höger halva gör saker. Inga s
 
 | Läge | Vänster tumme | Höger tumme |
 |---|---|---|
-| **Åkning** | Dra i sidled = sväng/carva (flytande joystick: där du sätter tummen är mitten) | **Håll** = tucka (mer fart) och ladda hopp · **Släpp** = ollie · Svep upp/ner och håll = nose-/tail-press |
+| **Åkning** | Dra i sidled = sväng/carva (flytande joystick: där du sätter tummen är mitten) · Dra bakåt = kasa/bromsa | **Håll** = tucka (mer fart) och ladda hopp · **Släpp** = ollie · Svep upp/ner och håll = nose-/tail-press |
 | **I luften** | Lätt luftstyrning | **Svep ←/→** = spin (varje svep +180°, håll kvar för att fortsätta snurra) · **Svep ↑/↓** = front-/backflip · **Tryck och håll** = grab (riktningen väljer vilken) – släpp innan landning! |
 | **Räcke/box** | Håll balansen (vänster/höger) | Svep = hoppa av med spin |
 | **Wingsuit** | Dra = flyg: sidled lutar och svänger, upp = dra upp, ner = dyk (kan inverteras) | **Håll** = fäll in armarna och dyk snabbare · **Svep ←/→** = barrel roll · **Svep upp** = FLARE inför landning |
 
 - **Fälla ut vingarna:** WINGS-knappen pulserar när du faller fritt med minst 12 m luft under dig. Tryck på den – eller dra isär båda tummarna samtidigt (som att sträcka ut armarna).
 - **Tillval i inställningar:** tilt-styrning (gyro), inverterad pitch, känslighet, landningshjälp (vrider dig till närmaste landningsbara läge om du är inom ±30°).
-- **På datorn (för test):** WASD/pilar = styr/flyg · Mellanslag = tuck/hopp · I J K L = svep upp/vänster/ner/höger · Shift = grab · E = vingar · R = omstart · F1 = debugpanel.
+- **På datorn (för test):** WASD/pilar = styr/flyg · B = broms · Mellanslag = tuck/hopp · I J K L = svep upp/vänster/ner/höger · Shift = grab · E = vingar · R = omstart · F1 = debugpanel.
 
 ---
 
@@ -53,7 +53,8 @@ Liggande läge. Vänster halva av skärmen styr, höger halva gör saker. Inga s
 
 ### 4.1 Åkning
 - Tyngdkraften driver allt: brantare = snabbare. Ingen gasknapp.
-- **Carving:** brädan följer kanten. Djupare sväng = skarpare kurva, mer snörök, lite fartförlust. Snabb sidledsdragning = sladd och inbromsning.
+- **Carving (som på riktigt):** brädan följer kanten som en räls, så en ren carve kostar ingen fart – men ger inte heller fart, det gör bara lutningen. Kanten håller bara så mycket: i hög fart blir svängen vidare. Fart styrs med svängens form (tvärs över backen = långsammare). Drar du hårt glider brädan lite (sladd, snörök, lite fartförlust). Djup carve böjer brädan och vid kantbytet fjädrar den tillbaka (rebound) – en liten knuff in i nästa sväng.
+- **Kasa/bromsa:** dra spaken bakåt – brädan vrids tvärs och sladdar på kanten; ju längre bak, desto hårdare. Spakens sida väljer håll, annars hälkanten.
 - **Snötyper** (syns i grafiken): *puder* – mjukt, lite långsammare, förlåtande landningar, enorm snörök · *pist* – snabbt, bra grepp · *is* – halt, sladdar, skrapljud.
 - **Tuck & ollie:** håll höger tumme = mindre luftmotstånd och laddat hopp; släpp = ollie (0,8–1,8 m beroende på laddning). Släpp precis vid en kant = extra pop (**PERFECT POP**).
 - Terrängen kastar upp dig naturligt över krön, kanter och kickers.
@@ -233,7 +234,7 @@ Allt är eget: namn, banor, figurer, logotyper, ljud och musik. Inspireras gärn
 
 **C. Riding physics (fixed 60 Hz step).**
 - Ground contact from bilinear height + normal sampling. Velocity projected onto the tangent plane; gravity along the slope; surface friction μ; air drag ∝ v² (less in tuck).
-- Carving: rider heading vs. velocity; lateral grip rotates velocity toward the heading (grip by surface and edge angle); too much angle = skid with speed loss and spray.
+- Carving (`src/player/edge.ts`): the edge turns the velocity onto the board without loss while it can hold (sidecut radius and a g-limit per surface); beyond that the board slides and the scraped sideways speed is lost. Steering keeps the board within a few degrees of its path (a slight skid at the limit); the brake swings it ~80° across so it scrapes. A deep clean carve stores flex that's released as a small push at the edge change.
 - Leave the ground when the terrain drops away faster than the rider can follow, or on ollie. Air: ballistic + drag.
 - Landing: compare board direction to velocity (±35°, switch allowed) and impact speed along the normal → absorb (squash animation) or crash.
 
