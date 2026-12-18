@@ -1,5 +1,10 @@
 # PEAKFALL – changelog
 
+## Feedback round 3: deeper carves, real backflips · 2026-12-18
+Alfred: the carve doesn't really look like a carve, he must lean more; the backflip looks odd, he should turn 90° to look down the hill and bend his legs while flipping.
+- **Carve bank:** rider and board now bank into the turn together, pivoting on the edge, up to `riding.maxLeanDeg` (52°). The angle mixes the real turn (tan lean = speed × turn rate / g) with the thumb so it answers instantly; knees bend more the deeper the carve.
+- **Flips:** when a flip starts the rider turns 90° to face down the hill (board across), tucks the knees, and flips head-over-heels like a gymnast; he turns back just before landing. Front and back flips both use it.
+
 ## Feedback round 2: carve boost · 2026-12-17
 Alfred: carving should give speed, like a short drift boost.
 - **Carve boost:** hold a deep carve (board ≥ 30° across the course, above ~30 km/h). The edge spray turns **blue** after 0.7 s, **orange** after 1.5 s and **pink** after 2.4 s, with a blip for each level. Switch edge or straighten out and you get **BOOST / SUPER BOOST / ULTRA BOOST**: +3.5 / +6 / +9 m/s over 0.6 s, a whoosh, a burst of sparks and a glowing trail.

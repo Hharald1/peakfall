@@ -41,6 +41,8 @@ export const tuning = {
     chargeTime: 0.6, // s to full ollie charge
     airTurnRate: 1.1, // rad/s air steering
     airMaxAngleDeg: 25, // max board angle away from the flight direction (keeps landings clean)
+    maxLeanDeg: 52, // how far the rider and board bank into a carve (visual)
+    leanResponse: 9, // 1/s how fast the bank follows
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
   },

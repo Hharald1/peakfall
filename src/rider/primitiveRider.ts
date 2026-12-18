@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 
 export interface RiderPose {
-  lean: number; // -1..1 carve lean (right positive)
+  lean: number; // -1..1 steering input (right positive): arms and upper body
+  bank: number; // -1..1 how far the whole rider is banked into the carve (game tilts the object)
   crouch: number; // 0..1 tuck / charge
   squash: number; // 0..1 landing compression
   air: boolean;
@@ -153,9 +154,10 @@ export class PrimitiveRider implements RiderVisual {
     this.torso.position.y = 0.85 * legScale + 0.05;
     this.torso.rotation.z = -crouch * 0.45; // lean forward over the toes
 
-    // Carve lean: the whole body tilts into the turn; the board edges.
-    const lean = Math.max(-1, Math.min(1, p.lean)) * 0.32;
-    this.board.rotation.z = -lean * 0.6;
+    // The game banks the whole rider + board into the carve (pose.bank); here only a
+    // little extra upper-body lean. Knees bend in a deep carve via crouch.
+    const lean = Math.max(-1, Math.min(1, p.lean)) * 0.12;
+    this.board.rotation.z = 0;
 
     // Arms balance: counter the lean, flap a bit in the air.
     const flap = p.air ? Math.sin(p.time * 9) * 0.25 : 0;
