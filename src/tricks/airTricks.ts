@@ -26,8 +26,10 @@ export interface AirInput {
 export class AirTricks {
   spin = 0; // rad, + = heading increasing (clockwise from above)
   spinTarget = 0;
+  spinVel = 0; // rad/s
   flip = 0; // rad, + = frontflip
   flipTarget = 0;
+  flipVel = 0; // rad/s
   grab: GrabName | null = null;
   grabTime = 0;
   firstGrab: GrabName | null = null;
@@ -35,8 +37,8 @@ export class AirTricks {
   switchTakeoff = false;
 
   start(switchStance: boolean): void {
-    this.spin = this.spinTarget = 0;
-    this.flip = this.flipTarget = 0;
+    this.spin = this.spinTarget = this.spinVel = 0;
+    this.flip = this.flipTarget = this.flipVel = 0;
     this.grab = this.firstGrab = null;
     this.grabTime = this.bestGrabTime = 0;
     this.switchTakeoff = switchStance;
@@ -50,8 +52,16 @@ export class AirTricks {
       this.spinTarget = base + input.spin * Math.PI;
     }
     if (input.flip) this.flipTarget = this.snap(this.flip, 2 * Math.PI, input.flip) + input.flip * 2 * Math.PI;
-    this.spin = approach(this.spin, this.spinTarget, t.spinRate * DEG * dt);
-    this.flip = approach(this.flip, this.flipTarget, ((2 * Math.PI) / t.flipTime) * dt);
+    // Rotations wind up and slow down like a body with weight, instead of starting and
+    // stopping at full speed (flipTime still includes the wind-up).
+    const spinMax = t.spinRate * DEG;
+    let m = glide(this.spin, this.spinVel, this.spinTarget, spinMax, spinMax / t.spinEase, dt);
+    this.spin = m.pos;
+    this.spinVel = m.vel;
+    const flipMax = (2 * Math.PI) / Math.max(0.1, t.flipTime - t.flipEase);
+    m = glide(this.flip, this.flipVel, this.flipTarget, flipMax, flipMax / t.flipEase, dt);
+    this.flip = m.pos;
+    this.flipVel = m.vel;
 
     if (input.grab) {
       if (this.grab !== input.grab) this.grabTime = 0;
@@ -98,9 +108,28 @@ export class AirTricks {
   }
 }
 
-function approach(v: number, target: number, maxStep: number): number {
-  const d = target - v;
-  return Math.abs(d) <= maxStep ? target : v + Math.sign(d) * maxStep;
+const glided = { pos: 0, vel: 0 };
+
+/**
+ * Move `pos` toward `target` with inertia: speed up at `accel`, cruise at `maxRate`, and
+ * brake in time to stop on the target. Returns a shared object (copy the values out).
+ */
+export function glide(pos: number, vel: number, target: number, maxRate: number, accel: number, dt: number): { pos: number; vel: number } {
+  const d = target - pos;
+  // The fastest speed that can still brake to a stop on the target (v² = 2·a·distance,
+  // corrected for whole steps so the last steps taper off instead of stopping short).
+  const h = (accel * dt) / 2;
+  const want = Math.sign(d) * Math.min(maxRate, Math.sqrt(h * h + 2 * accel * Math.abs(d)) - h);
+  const dv = Math.max(-accel * dt, Math.min(accel * dt, want - vel));
+  let v = vel + dv;
+  let next = pos + v * dt;
+  if ((target - next) * d <= 0) {
+    next = target; // arrived (never overshoot)
+    v = 0;
+  }
+  glided.pos = next;
+  glided.vel = v;
+  return glided;
 }
 
 function wrap(a: number): number {

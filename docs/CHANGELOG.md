@@ -1,5 +1,20 @@
 # PEAKFALL – changelog
 
+## Feedback round 4: flow, hand in the snow, progressive steering · 2026-12-18
+Alfred: happy with the flip, but the legs should look like his picture (knees tucked up); more "flow" – he moves jerkily, should move like a person; in a carve he should put his hand down in the snow; turns should follow how far you drag – only carve when the stick is pulled far.
+- **New rider rig:** the same blocky rider, now with knees and elbows that bend (two-bone IK with a soft reach, so limbs never snap straight). He crouches, tucks, grabs and reaches like a person.
+- **Tucked flips:** knees pulled to the chest, board up close, leading arm straight out, trailing hand on the shin – like the picture.
+- **Flow:** every pose value eases with critically damped smoothing (keeps its speed, never jumps). Edge changes blend from toe to heel instead of switching poses; the hand lifts before the edge change. Spins and flips wind up and slow down (`tricks.spinEase`, `tricks.flipEase`; a flip still takes `flipTime`). In a spin he turns his head and shoulders toward the landing, so landing switch no longer snaps the body round. Snapping onto a rail and lining up after a wingsuit landing are eased in. Knees spring a little on landings.
+- **Progressive steering:** board angle = stick^`steerCurve` (1.6) × `maxCarveDeg`, so half a drag is a gentle ~20° turn and only near full lock you carve. The board settles softly onto its angle (`steerEase`). The stick ring now matches the thumb range, and the knob glows orange past `carveThreshold` (72 %) = carve zone.
+- **Hand in the snow:** in a real carve (stick ≥ 72 %, board ≥ 30° across, ≥ 8 m/s – the same as what charges the boost) he banks up to 52° and drags his trailing hand in the snow, with a spray from the hand. Gentle turns lean ~14° (`lightLeanDeg`) with both hands up.
+- **Wingsuit pose:** the board sits up behind the legs, edge-on to the camera, so it no longer blocks the view.
+
+### Decisions
+- The trailing hand drags on both edges: it's the one that reaches the snow naturally on toe and heel side; the leading arm balances.
+- The carve zone on the stick, the deep lean and boost charging all start at the same point, so what you see matches what you get.
+- A hand that must touch something (board in a grab, snow in a carve) may stretch the forearm a little – invisible on this rider, but contact is guaranteed.
+- New tests check that no body part jumps between frames (S-carves, a 180 to switch), that the hand only touches the snow in deep carves, and that every grab reaches the board.
+
 ## Feedback round 3: deeper carves, real backflips · 2026-12-18
 Alfred: the carve doesn't really look like a carve, he must lean more; the backflip looks odd, he should turn 90° to look down the hill and bend his legs while flipping.
 - **Carve bank:** rider and board now bank into the turn together, pivoting on the edge, up to `riding.maxLeanDeg` (52°). The angle mixes the real turn (tan lean = speed × turn rate / g) with the thumb so it answers instantly; knees bend more the deeper the carve.
