@@ -75,6 +75,10 @@ export class Rider {
   private carveSide = 0; // −1 / +1 side of the held carve, 0 = none
   boostTimer = 0; // s of boost push left
   private boostAccel = 0;
+  carving = false; // stick pulled far enough (and the board far enough across) for a real carve
+  /** Visual-only corrections (snapping onto a rail, lining up after a landing): the renderer eases these in. */
+  snapYaw = 0;
+  readonly snapPos = new Vector3();
   surface: Surface = 'groomed';
   airTime = 0;
   crashTimer = 0;
@@ -196,12 +200,14 @@ export class Rider {
 
     // Steering: the thumb sets a carve angle relative to the course direction,
     // capped at maxCarveDeg, so you can never turn across or back up the hill.
+    // Progressive: a small drag is a gentle turn, only a big drag turns hard (and carves).
+    // The board eases toward the angle (fast at first, softly at the end) – no jerks.
     // Let go and the board swings back down the line. Turn rate drops a little at speed.
     const speedT = Math.min(1, speed / 25);
     const rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * speedT);
-    const target = this.courseHeading() + this.steer * (r.maxCarveDeg * Math.PI) / 180;
+    const target = this.courseHeading() + carveAngle(this.steer);
     const diff = wrapAngle(target - this.heading);
-    this.heading += Math.sign(diff) * Math.min(Math.abs(diff), rate * dt);
+    this.heading += Math.sign(diff) * Math.min(Math.abs(diff) * r.steerEase, rate) * dt;
 
     // Nearly stopped: the board swings toward the fall line so you never get stuck.
     if (speed < r.minSpeedForGrip) {
@@ -295,6 +301,10 @@ export class Rider {
   private startGrind(m: GrindMount): void {
     const dir = tmpF.set(m.rail.x1 - m.rail.x0, 0, m.rail.z1 - m.rail.z0).normalize();
     this.grind.start(m, this.vel.x * dir.x + this.vel.z * dir.z);
+    const base = railHeading(m.rail) + (m.reverse ? Math.PI : 0) + (m.boardslide ? Math.PI / 2 : 0);
+    const before = tmpV.copy(this.pos);
+    this.grind.position(this.pos);
+    this.snapTo(before, this.heading + wrapAngle(base - this.heading));
     this.mode = 'grinding';
     this.press = null;
     this.events.push({ type: 'grind', name: this.grind.name });
@@ -316,7 +326,7 @@ export class Rider {
         this.events.push({ type: 'pop', strength: tuning.rails.popHeight });
       }
       // Leave the rail lined up so you can land (a boardslide turns back straight).
-      this.heading = this.heading + wrapAngle(base - this.heading);
+      this.snapTo(tmpV.copy(this.pos), this.heading + wrapAngle(base - this.heading));
       this.grindCooldown = 0.4;
       this.events.push({ type: 'grindEnd', clean: true });
       this.takeOff();
@@ -457,7 +467,7 @@ export class Rider {
     // Wings fold, the board hits the snow, and you ride on at the same speed.
     this.vel.addScaledVector(n, -this.vel.dot(n));
     if (grade === 'PERFECT') this.vel.multiplyScalar(tuning.flare.perfectBoost);
-    this.heading = this.heading + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.heading);
+    this.snapTo(tmpV.copy(this.pos), this.heading + wrapAngle(Math.atan2(this.vel.x, -this.vel.z) - this.heading));
     this.mode = 'riding';
     this.normal.copy(n);
     this.squash = Math.min(1, a.normalSpeed * tuning.landing.squashPerImpact + 0.25);
@@ -497,6 +507,7 @@ export class Rider {
     if (cos < 0) {
       // Landed backward: ride on switch (the board is symmetric; only the stance flips).
       this.heading += Math.PI;
+      this.prevHeading += Math.PI; // the body doesn't move; only the stance label flips
       this.switchStance = !this.switchStance;
     }
     this.vel.copy(tangent);
@@ -504,6 +515,20 @@ export class Rider {
     this.normal.copy(n);
     this.squash = Math.min(1, impact * l.squashPerImpact + 0.15);
     this.events.push({ type: 'land', impact, surface: this.surface });
+  }
+
+  /**
+   * Jump the physics to a new heading (and from position `before` to the current one)
+   * without a visual pop: the interpolation start moves along, and the renderer gets
+   * the difference to ease out over a few frames.
+   */
+  private snapTo(before: Vector3, heading: number): void {
+    const dh = heading - this.heading;
+    this.heading = heading;
+    this.prevHeading += dh;
+    this.snapYaw -= dh;
+    this.prevPos.add(this.pos).sub(before);
+    this.snapPos.add(before).sub(this.pos);
   }
 
   /** Current carve-boost level (0 = not charged yet). */
@@ -518,7 +543,12 @@ export class Rider {
   private stepCarveBoost(dt: number, speed: number): void {
     const B = tuning.boost;
     const angle = wrapAngle(this.heading - this.courseHeading());
-    const side = Math.abs(angle) >= (B.minCarveDeg * Math.PI) / 180 && speed >= B.minSpeed ? Math.sign(angle) : 0;
+    this.carving =
+      Math.abs(this.steer) >= tuning.riding.carveThreshold &&
+      Math.abs(angle) >= (B.minCarveDeg * Math.PI) / 180 &&
+      Math.sign(angle) === Math.sign(this.steer) &&
+      speed >= B.minSpeed;
+    const side = this.carving ? Math.sign(angle) : 0;
     if (side !== 0 && side === this.carveSide) {
       const before = this.carveLevel;
       this.carveCharge += dt;
@@ -540,6 +570,7 @@ export class Rider {
     // Leaving the snow drops an uncashed carve charge.
     this.carveCharge = 0;
     this.carveSide = 0;
+    this.carving = false;
     this.mode = 'air';
     this.airTime = 0;
     this.air.start(this.switchStance);
@@ -606,6 +637,22 @@ export class Rider {
     this.safePos.copy(this.pos);
     this.safeHeading = Math.atan2(ahead - this.pos.x, 20);
   }
+}
+
+/**
+ * Board angle (rad, relative to the course) for a stick position −1..1.
+ * Progressive: small drags turn gently, full lock gives maxCarveDeg.
+ */
+export function carveAngle(steer: number): number {
+  const r = tuning.riding;
+  return Math.sign(steer) * Math.pow(Math.min(1, Math.abs(steer)), r.steerCurve) * ((r.maxCarveDeg * Math.PI) / 180);
+}
+
+/** The stick position that asks for a given board angle (inverse of carveAngle). */
+export function steerForAngle(angle: number): number {
+  const r = tuning.riding;
+  const frac = Math.min(1, Math.abs(angle) / ((r.maxCarveDeg * Math.PI) / 180));
+  return Math.sign(angle) * Math.pow(frac, 1 / r.steerCurve);
 }
 
 export function wrapAngle(a: number): number {

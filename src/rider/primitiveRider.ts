@@ -1,203 +1,365 @@
 // Placeholder low-poly rider in Alfred's colors, animated procedurally.
+// Articulated rig: knees and elbows bend with two-bone IK, so he crouches, tucks,
+// grabs the board and drags a hand in the snow like a person.
 // Implements RiderVisual so a GLB rider can replace it later (M10).
+//
+// Rig space: the rider faces +X (toes), the board runs along Z (nose at −Z when
+// riding regular), board bottom at y = 0. Switch stance turns the whole rig 180°.
 
 import * as THREE from 'three';
+import type { GrabName } from '../tricks/naming';
+import { Smooth, SmoothVec3, smoothstep } from '../core/spring';
+import { placeBone, SOFT_START, solveTwoBone } from './ik';
+import { buildRiderBody, RIG, type RiderBody } from './riderBody';
 
+/** Everything the rig needs for one frame. The animator smooths these before they get here. */
 export interface RiderPose {
-  lean: number; // -1..1 steering input (right positive): arms and upper body
-  bank: number; // -1..1 how far the whole rider is banked into the carve (game tilts the object)
-  crouch: number; // 0..1 tuck / charge
-  squash: number; // 0..1 landing compression
-  air: boolean;
-  tumble: number; // 0..1 crash tumble progress (0 = not crashed)
+  dt: number; // s since the last pose (secondary motion)
   time: number;
+  crouch: number; // 0..1 knees bend, hips drop
+  squash: number; // 0..~1 landing absorption (springy)
+  tuck: number; // 0..1 flip tuck: knees to the chest, board pulled up, one arm out
+  carve: number; // 0..1 carve depth: lean in, inside hand down to the snow
+  bank: number; // rad the game banks the rig, + toward object +X
+  steer: number; // −1..1 smoothed steer (upper body leads the turn)
+  air: number; // 0..1 airborne: arms out for balance
+  grab: GrabName | null;
+  grabAmount: number; // 0..1 reach for the grab
+  tweak: number; // 0..1 extra style the longer a grab is held
+  press: number; // −1 tail press .. +1 nose press
+  rail: number; // 0..1 on a rail: arms out wide
+  balance: number; // −1..1 rail wobble (arms windmill against it)
   wingsuit: number; // 0..1 blend into the flying pose
   flare: number; // 0..1 flare (body pitches up)
-  grab: boolean;
+  tumble: number; // 0..1 crash tumble progress
   switchStance: boolean;
+  facing: number; // −1..1 smoothed: +1 = moving toward the regular nose (rig −Z); turns gradually in spins
+  spinRate: number; // rad/s yaw rate: arms trail behind in spins
+}
+
+export interface HandContact {
+  touching: boolean; // inside hand is dragging in the snow
+  readonly world: THREE.Vector3;
 }
 
 export interface RiderVisual {
   readonly object: THREE.Object3D;
+  readonly hand: HandContact;
   setPose(pose: RiderPose): void;
 }
 
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
+interface GrabDef {
+  hand: 'front' | 'back';
+  at: [number, number, number]; // where on the board (regular stance, nose at −Z)
+  roll: number; // + lifts the toe edge
+  pitch: number; // + lifts the nose
+}
 
-const COLORS = {
-  jacket: 0xf26a1b,
-  grey: 0x8a8f99,
-  pants: 0x3a3d44,
-  beanie: 0x1e2026,
-  goggles: 0xff8a2a,
-  skin: 0xe8b894,
-  board: 0x2a6fdb,
-  boardArt: 0xffffff,
+const GRABS: Record<GrabName, GrabDef> = {
+  INDY: { hand: 'back', at: [0.15, 0.04, 0.16], roll: 0.15, pitch: 0 },
+  MELON: { hand: 'front', at: [-0.15, 0.04, -0.18], roll: -0.2, pitch: 0 },
+  METHOD: { hand: 'front', at: [-0.15, 0.04, -0.2], roll: -0.55, pitch: -0.1 },
+  NOSE: { hand: 'front', at: [0, 0.04, -0.68], roll: 0, pitch: 0.35 },
+  TAIL: { hand: 'back', at: [0, 0.04, 0.68], roll: 0, pitch: -0.35 },
+  STALEFISH: { hand: 'back', at: [-0.02, 0.04, 0.16], roll: -0.25, pitch: 0 },
 };
 
-function box(w: number, h: number, d: number, color: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  m.castShadow = true;
-  return m;
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
+/** Joint positions (rig space) after the last setPose, for tests and debugging. */
+export interface RiderJoints {
+  readonly hip: readonly THREE.Vector3[];
+  readonly knee: readonly THREE.Vector3[];
+  readonly foot: readonly THREE.Vector3[]; // where the leg IK ended
+  readonly ankle: readonly THREE.Vector3[]; // where the boot is (leg target)
+  readonly shoulder: readonly THREE.Vector3[];
+  readonly elbow: readonly THREE.Vector3[];
+  readonly wrist: readonly THREE.Vector3[]; // glove tip
+  readonly grabAt: THREE.Vector3; // grab point on the board
+  readonly boardLift: number; // m the board is pulled up toward the body
+  readonly bend: number; // rad the upper body bends forward at the waist
 }
 
 export class PrimitiveRider implements RiderVisual {
-  readonly object = new THREE.Group(); // positioned/rotated by the game (board on the snow)
-  private body = new THREE.Group(); // leans and crouches
-  private board: THREE.Group;
-  private hips = new THREE.Group();
-  private torso = new THREE.Group();
-  private legL: THREE.Mesh;
-  private legR: THREE.Mesh;
-  private armL = new THREE.Group();
-  private armR = new THREE.Group();
-  private membranes: THREE.Mesh;
-  private standQ = new THREE.Quaternion();
-  private flyQ = new THREE.Quaternion();
-  private flareQ = new THREE.Quaternion();
-  private switchQ = new THREE.Quaternion();
+  readonly object = new THREE.Group(); // positioned/rotated by the animator (board on the snow)
+  readonly hand: HandContact = { touching: false, world: new THREE.Vector3() };
+  private readonly rig = new THREE.Group(); // stance, tumble and the wingsuit body turn
+  private readonly body: RiderBody;
+  private readonly hands = [new SmoothVec3(), new SmoothVec3()];
+  private readonly flyQ = new THREE.Quaternion();
+  private readonly flareQ = new THREE.Quaternion();
+  // scratch
+  private readonly q = new THREE.Quaternion();
+  private readonly q2 = new THREE.Quaternion();
+  private readonly v = new THREE.Vector3();
+  private readonly pivot = new THREE.Vector3();
+  private readonly ankle = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly hip = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly knee = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly foot = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly shoulder = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly elbow = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly wrist = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly target = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly kneePole = [new THREE.Vector3(1, 0.1, -0.25).normalize(), new THREE.Vector3(1, 0.1, 0.25).normalize()];
+  private readonly elbowPole = [new THREE.Vector3(-0.7, -0.5, -0.6).normalize(), new THREE.Vector3(-0.7, -0.5, 0.6).normalize()];
+  private readonly snowN = new THREE.Vector3();
+  private readonly snowF = new THREE.Vector3();
+  private readonly grabAt = new THREE.Vector3();
+  private readonly hinge = new THREE.Vector3();
+  // Derived pose values get their own easing, so nothing in the body can jump between frames.
+  private readonly ease = { toe: new Smooth(), heel: new Smooth(), reach: new Smooth(), bend: new Smooth(), yaw: new Smooth() };
+  private primed = false;
+  private bend = 0;
 
   constructor() {
-    // Board along local −Z (direction of travel).
-    this.board = new THREE.Group();
-    const deck = box(0.3, 0.04, 1.55, COLORS.board);
-    deck.position.y = 0.02;
-    this.board.add(deck);
-    // Simple white mountain graphic on the deck.
-    const art = new THREE.Mesh(
-      new THREE.ConeGeometry(0.11, 0.2, 3),
-      new THREE.MeshBasicMaterial({ color: COLORS.boardArt }),
-    );
-    art.rotation.x = -Math.PI / 2;
-    art.position.set(0, 0.045, 0.25);
-    art.scale.set(1, 1, 0.15);
-    this.board.add(art);
-    const art2 = art.clone();
-    art2.position.set(0.06, 0.045, 0.15);
-    art2.scale.set(0.7, 0.7, 0.15);
-    this.board.add(art2);
-    this.object.add(this.board);
-
-    // Rider stands sideways on the board (facing +X, i.e. right of travel), regular stance.
-    this.object.add(this.body);
-    this.body.add(this.hips);
-    this.legL = box(0.17, 0.78, 0.2, COLORS.pants);
-    this.legR = box(0.17, 0.78, 0.2, COLORS.pants);
-    this.legL.position.set(0, 0.42, -0.24);
-    this.legR.position.set(0, 0.42, 0.24);
-    this.hips.add(this.legL, this.legR);
-
-    this.torso.position.y = 0.85;
-    this.hips.add(this.torso);
-    const chest = box(0.34, 0.6, 0.5, COLORS.jacket);
-    chest.position.y = 0.3;
-    this.torso.add(chest);
-    const shoulders = box(0.36, 0.12, 0.6, COLORS.grey);
-    shoulders.position.y = 0.58;
-    this.torso.add(shoulders);
-    const head = box(0.26, 0.26, 0.26, COLORS.skin);
-    head.position.y = 0.8;
-    this.torso.add(head);
-    const beanie = box(0.28, 0.14, 0.28, COLORS.beanie);
-    beanie.position.y = 0.95;
-    this.torso.add(beanie);
-    const goggles = box(0.06, 0.08, 0.24, COLORS.goggles);
-    goggles.position.set(0.14, 0.84, 0);
-    this.torso.add(goggles);
-
-    for (const [arm, side] of [
-      [this.armL, -1],
-      [this.armR, 1],
-    ] as const) {
-      arm.position.set(0, 0.55, side * 0.33);
-      const upper = box(0.13, 0.32, 0.13, COLORS.jacket);
-      upper.position.y = -0.16;
-      const fore = box(0.12, 0.3, 0.12, COLORS.grey);
-      fore.position.y = -0.46;
-      arm.add(upper, fore);
-      this.torso.add(arm);
-    }
-    // Open the stance a bit toward the direction of travel.
-    this.body.rotation.y = -0.35;
-    this.standQ.copy(this.body.quaternion);
-    this.switchQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI).multiply(this.standQ);
-    // Flying pose: head forward (−Z), chest (+X in body space) facing down.
+    this.object.add(this.rig);
+    this.body = buildRiderBody(this.rig);
+    // Flying pose: head forward (−Z), chest (+X) facing down.
     const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
     this.flyQ.setFromRotationMatrix(m);
-    this.flareQ.copy(this.flyQ).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.9));
+    this.flareQ.copy(this.flyQ).premultiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, 0.9));
+  }
 
-    // Wingsuit membranes: arm wings (shoulder → hand → hip) and a leg wing.
-    const v = (x: number, y: number, z: number) => [x, y, z];
-    const tris = [
-      ...v(0, 1.38, -0.3), ...v(0, 1.38, -1.0), ...v(0, 0.55, -0.24),
-      ...v(0, 1.38, 0.3), ...v(0, 1.38, 1.0), ...v(0, 0.55, 0.24),
-      ...v(0, 0.75, -0.24), ...v(0, 0.02, -0.42), ...v(0, 0.02, 0.42),
-      ...v(0, 0.75, -0.24), ...v(0, 0.02, 0.42), ...v(0, 0.75, 0.24),
-    ];
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
-    geo.computeVertexNormals();
-    this.membranes = new THREE.Mesh(
-      geo,
-      new THREE.MeshLambertMaterial({ color: COLORS.jacket, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
-    );
-    this.membranes.visible = false;
-    this.hips.add(this.membranes);
+  get joints(): RiderJoints {
+    return {
+      hip: this.hip,
+      knee: this.knee,
+      foot: this.foot,
+      ankle: this.ankle,
+      shoulder: this.shoulder,
+      elbow: this.elbow,
+      wrist: this.wrist,
+      grabAt: this.grabAt,
+      boardLift: this.body.board.position.y,
+      bend: this.bend,
+    };
   }
 
   setPose(p: RiderPose): void {
-    const crouch = Math.min(1, (p.grab ? 1 : p.crouch * 0.8) + p.squash);
-    // Legs bend: shorten and drop the hips.
-    const legScale = 1 - crouch * 0.35;
-    this.legL.scale.y = this.legR.scale.y = legScale;
-    this.legL.position.y = this.legR.position.y = 0.42 * legScale;
-    this.torso.position.y = 0.85 * legScale + 0.05;
-    this.torso.rotation.z = -crouch * 0.45; // lean forward over the toes
+    const { board, pelvis, torso, head, membranes } = this.body;
+    const sw = p.switchStance ? -1 : 1; // stance: the rig is turned 180° when riding switch
+    const facing = p.facing; // smoothed: +1 = moving toward rig −Z (where he looks, which hand leads)
+    const w = p.wingsuit;
+    const ride = 1 - w;
+    const toe = p.bank * sw; // lean toward the toes (+) or heels (−), rig space
+    const toeSide = smoothstep(-0.15, 0.15, toe); // 0 heels .. 1 toes, soft through upright
+    const side = 2 * toeSide - 1;
+    const dt = p.dt;
+    const prime = !this.primed;
+    this.primed = true;
+    const ease = (s: Smooth, target: number, time: number) => (prime ? (s.snap(target), target) : s.update(target, time, dt));
+    // Toe/heel carve weights fade to zero as the lean passes upright, so an edge change
+    // flows from one side to the other instead of switching poses in one frame.
+    const carveToe = ease(this.ease.toe, p.carve * smoothstep(0, 0.35, toe) * ride, 0.1);
+    const carveHeel = ease(this.ease.heel, p.carve * smoothstep(0, 0.35, -toe) * ride, 0.1);
+    const crouch = Math.min(1, p.crouch + p.squash * 0.7) * ride;
+    const tuck = p.tuck * ride;
+    const steerToe = p.steer * sw * ride;
+    const lead = facing >= 0 ? 0 : 1; // hand/foot on the side he's moving toward
+    const trail = 1 - lead;
 
-    // The game banks the whole rider + board into the carve (pose.bank); here only a
-    // little extra upper-body lean. Knees bend in a deep carve via crouch.
-    const lean = Math.max(-1, Math.min(1, p.lean)) * 0.12;
-    this.board.rotation.z = 0;
+    // --- Whole rig: stance, wingsuit body turn, crash tumble (pivot near the middle of the body).
+    this.q.setFromAxisAngle(Y_AXIS, p.switchStance ? Math.PI : 0);
+    if (w > 0.001) {
+      this.q2.slerpQuaternions(this.flyQ, this.flareQ, p.flare);
+      this.q.slerp(this.q2, w);
+    }
+    if (p.tumble > 0) this.q.multiply(this.q2.setFromAxisAngle(X_AXIS, p.tumble * Math.PI * 4));
+    this.rig.quaternion.copy(this.q);
+    this.pivot.set(0, 0.6 + 0.26 * w, 0);
+    this.rig.position.copy(this.pivot).sub(this.v.copy(this.pivot).applyQuaternion(this.q));
 
-    // Arms balance: counter the lean, flap a bit in the air.
-    const flap = p.air ? Math.sin(p.time * 9) * 0.25 : 0;
-    this.armL.rotation.x = -0.4 - lean * 0.8 + flap;
-    this.armR.rotation.x = 0.4 - lean * 0.8 - flap;
-    this.armL.rotation.z = this.armR.rotation.z = 0.25 + crouch * 0.4;
-    if (p.grab) {
-      // Reach down to the board.
-      this.armR.rotation.set(0, 0, -1.9);
-      this.armL.rotation.set(-0.9, 0, 0.6);
+    // --- Board: pulled up in the tuck and in grabs, tweaked by the grab. In the wingsuit it
+    // goes up behind the legs, edge-on to the camera (feet end at FLY_FEET, see riderBody).
+    // Grab points belong to the board's ends as they were at take-off (stance, not facing).
+    const g = p.grab ? GRABS[p.grab] : null;
+    const style = p.grabAmount * (0.4 + 0.6 * p.tweak) * ride;
+    board.position.set(-0.05 * tuck - 0.42 * w, tuck * 0.3 + p.grabAmount * 0.34 * ride + p.air * 0.05 * ride + 0.42 * w, 0);
+    board.rotation.set(g ? g.pitch * sw * style : 0, 0, (g ? g.roll * style : 0) - w * Math.PI / 2);
+    board.updateMatrix();
+    for (const i of [0, 1]) this.ankle[i].set(-0.02, RIG.ankle, (i === 0 ? -1 : 1) * RIG.footHalf).applyMatrix4(board.matrix);
+
+    // --- Pelvis: drops when crouching, shifts over the toes (or heels) in a carve.
+    pelvis.position.set(
+      (0.02 + crouch * 0.05 + carveToe * 0.06 - carveHeel * 0.1 - tuck * 0.04) * ride,
+      RIG.hipHeight - crouch * 0.3 - tuck * 0.2 - carveHeel * 0.16,
+      -facing * p.press * 0.1,
+    );
+    pelvis.rotation.set(0, facing * RIG.openYaw * 0.5 * ride, 0);
+    pelvis.updateMatrix();
+
+    // --- Legs (two-bone IK, knees bend over the toes).
+    for (const i of [0, 1]) {
+      this.hip[i].set(0, -0.03, (i === 0 ? -1 : 1) * RIG.hipHalf).applyMatrix4(pelvis.matrix);
+      solveTwoBone(this.hip[i], this.ankle[i], RIG.thigh, RIG.shin, this.kneePole[i], this.knee[i], this.foot[i], this.hinge);
+      placeBone(this.body.thighs[i], this.hip[i], this.knee[i], this.hinge);
+      placeBone(this.body.shins[i], this.knee[i], this.foot[i], this.hinge);
     }
 
-    // Wingsuit: blend the body to lying flat, arms and legs spread, membranes out.
-    if (p.wingsuit > 0.001) {
-      const target = p.flare > 0 ? this.flareQ : this.flyQ;
-      this.body.quaternion.slerpQuaternions(this.standQ, target, p.wingsuit);
+    // --- Upper body: opens toward the nose, bends forward with the knees, leans into the carve.
+    let bend = (0.12 + crouch * 0.35 + tuck * 0.5 - carveToe * 0.2 + p.air * 0.08 + carveHeel * 0.1) * ride;
+    // Heelside carve: shoulders turn back toward the tail so the trailing hand can reach the snow.
+    const yaw = ease(this.ease.yaw, (facing * RIG.openYaw * (1 - carveHeel * 1.8) + steerToe * 0.15) * ride, 0.1);
+    const sideBend = (-facing * p.press * 0.18 + p.balance * p.rail * 0.25) * ride;
+    // Grab: bend down toward the board so the hand gets there; nose/tail grabs lean to that end.
+    const stanceFront = p.switchStance ? 1 : 0;
+    const grabHand = g ? (g.hand === 'front' ? stanceFront : 1 - stanceFront) : -1;
+    if (g && p.grabAmount > 0.001) {
+      this.grabAt.set(g.at[0], g.at[1], g.at[2] * sw).applyMatrix4(board.matrix);
+      const zl = (grabHand === 0 ? -1 : 1) * RIG.shoulderHalf;
+      const solved = this.bendToReach(pelvis.position, yaw, zl, 0, this.grabAt.y, 0.38, bend);
+      if (solved !== null) bend += (solved - bend) * p.grabAmount * ride;
+    }
+    const endLean = g && Math.abs(g.at[2]) > 0.5 ? Math.sign(g.at[2]) * sw * 0.35 * p.grabAmount * ride : 0;
+    // Deep carve: bend at the waist just enough that the trailing hand reaches the snow.
+    // Only while leaning well over – the hand lifts before the edge change.
+    const reach = ease(this.ease.reach, smoothstep(0.35, 0.85, p.carve) * smoothstep(0.2, 0.5, Math.abs(toe)) * ride, 0.12);
+    this.snowN.set(-Math.sin(toe), Math.cos(toe), 0); // world up in rig space (riding)
+    this.snowF.set(Math.cos(toe), Math.sin(toe), 0); // forward over the toes, along the snow
+    const snowD = this.snowN.x * side * 0.14; // snow plane passes through the inside edge
+    const dragHand = reach > 0.001 ? trail : -1;
+    if (dragHand >= 0) {
+      const zl = (dragHand === 0 ? -1 : 1) * RIG.shoulderHalf;
+      const solved = this.bendToReach(pelvis.position, yaw, zl, toe, snowD, 0.5, bend);
+      if (solved !== null) bend += (solved - bend) * reach;
+    }
+    bend = this.bend = ease(this.ease.bend, bend, 0.12);
+    torso.position.copy(pelvis.position);
+    torso.rotation.set(sideBend + endLean, yaw, -bend, 'YZX');
+    torso.updateMatrix();
+    // Head looks where he's going (over the leading shoulder), a bit less down than the chest.
+    const look = facing * 1.05 * ride - yaw + steerToe * 0.2;
+    head.rotation.set(0, look, bend * 0.55 - tuck * 0.45 + w * 0.9, 'YZX');
+
+    // --- Arms: blend hand targets for the moment, then IK. Offsets are in a snow-aligned
+    // frame (forward over the toes, up from the snow, outward along the board) so arms hang
+    // and balance the same way however far he leans. Each hand blends between its
+    // "leading" and "trailing" offsets by how much it leads, so turning around is smooth.
+    for (const i of [0, 1]) {
+      const out = i === 0 ? -1 : 1; // outward along the board, rig z
+      const s = this.shoulder[i].set(0, RIG.shoulderY, out * RIG.shoulderHalf).applyMatrix4(torso.matrix);
+      const f = Math.max(0, Math.min(1, (1 - out * facing) / 2)); // 1 = leading hand
+      const t = this.target[i];
+      // Riding: relaxed, a little forward and out; further forward the lower he crouches.
+      this.at(t, s, mix(0.06 + crouch * 0.1, 0.18 + crouch * 0.12, f), mix(-0.4, -0.38, f) + crouch * 0.06, out * mix(0.17, 0.22, f));
+      // In the air: out to the sides for balance.
+      lerpTo(t, this.at(this.v, s, mix(0.02, 0.16, f), mix(-0.16, -0.12, f), out * 0.42), p.air);
+      // On a rail: wide, windmilling against the wobble.
+      lerpTo(t, this.at(this.v, s, 0.06, -0.04 + p.balance * 0.22 * (2 * f - 1), out * 0.5), p.rail);
+    }
+    // Deep carve: the trailing hand goes down to the snow, the leading one balances.
+    if (dragHand >= 0) {
+      const s = this.shoulder[dragHand];
+      const onSnow = this.v.copy(s).addScaledVector(this.snowN, -(this.snowN.dot(s) - snowD - 0.02));
+      onSnow.addScaledVector(this.snowF, 0.08 * side).add(this.tmp(0, 0, 0.16 * facing)); // to the inside, trailing behind
+      lerpTo(this.target[dragHand], onSnow, reach);
+      const fs = this.shoulder[lead];
+      const out = lead === 0 ? -1 : 1;
+      // Toeside: up and out over the nose. Heelside: forward over the toes, for balance.
+      this.at(this.tmpB, fs, mix(0.42, -0.1, toeSide), mix(0, 0.18, toeSide), out * mix(0.18, 0.4, toeSide));
+      lerpTo(this.target[lead], this.tmpB, reach);
+    }
+    // Grab: one hand to the board.
+    if (g && p.grabAmount > 0.001) lerpTo(this.target[grabHand], this.grabAt, p.grabAmount * ride);
+    // Flip tuck: leading arm straight out, trailing hand on the shin.
+    if (tuck > 0.001) {
+      const out = lead === 0 ? -1 : 1;
+      lerpTo(this.target[lead], this.v.copy(this.shoulder[lead]).add(this.tmp(0.25, -0.15, out * 0.55)), tuck);
+      lerpTo(this.target[trail], this.v.copy(this.knee[trail]).add(this.tmp(0.1, 0.02, 0)), tuck);
+    }
+    // Wingsuit: arms straight out to the sides.
+    if (w > 0.001) {
+      lerpTo(this.target[0], this.v.copy(this.shoulder[0]).add(this.tmp(0, 0, -0.6)), w);
+      lerpTo(this.target[1], this.v.copy(this.shoulder[1]).add(this.tmp(0, 0, 0.6)), w);
+    }
+    // Spins: hands trail a little behind the turn.
+    const lag = Math.max(-0.3, Math.min(0.3, p.spinRate * 0.025)) * ride;
+    for (const i of [0, 1]) {
+      const t = this.target[i];
+      t.add(this.v.set(-lag * t.z, 0, lag * t.x));
+      // The hand in the snow follows a little tighter, so it stays planted.
+      const contact = i === dragHand ? reach : i === grabHand ? p.grabAmount * ride : 0;
+      const smoothed = this.hands[i].update(t, i === dragHand ? mix(0.07, 0.04, reach) : 0.07, p.dt);
+      // A hand that must touch something (board in a grab, snow in a carve) may stretch the
+      // forearm a little – invisible on this blocky rider, but the hand really gets there.
+      let lower = RIG.foreArm + RIG.hand;
+      if (contact > 0) {
+        // Long enough that the target sits inside the soft reach (see ik.ts).
+        const need = smoothed.distanceTo(this.shoulder[i]) / SOFT_START - RIG.upperArm;
+        lower = Math.max(lower, Math.min(lower + 0.14 * contact, need));
+      }
+      this.body.foreArms[i].scale.y = lower / (RIG.foreArm + RIG.hand);
+      solveTwoBone(this.shoulder[i], smoothed, RIG.upperArm, lower, this.elbowPole[i], this.elbow[i], this.wrist[i], this.hinge);
+      placeBone(this.body.upperArms[i], this.shoulder[i], this.elbow[i], this.hinge);
+      placeBone(this.body.foreArms[i], this.elbow[i], this.wrist[i], this.hinge);
+    }
+
+    // Wingsuit membranes.
+    membranes.visible = w > 0.5;
+    if (membranes.visible) {
       const flutter = Math.sin(p.time * 40) * 0.03;
-      this.armL.rotation.set((Math.PI / 2) * p.wingsuit + flutter, 0, 0);
-      this.armR.rotation.set((-Math.PI / 2) * p.wingsuit - flutter, 0, 0);
-      this.legL.rotation.x = 0.25 * p.wingsuit;
-      this.legR.rotation.x = -0.25 * p.wingsuit;
-      this.membranes.visible = p.wingsuit > 0.5;
-      this.membranes.scale.set(1, 1, 0.3 + 0.7 * p.wingsuit + flutter);
-      this.board.rotation.z = 0;
-    } else {
-      this.body.quaternion.copy(p.switchStance ? this.switchQ : this.standQ);
-      this.legL.rotation.x = this.legR.rotation.x = 0;
-      this.membranes.visible = false;
+      membranes.scale.set(1, 1, 0.3 + 0.7 * w + flutter);
     }
 
-    // Crash tumble: spin the whole rider.
-    if (p.wingsuit <= 0.001) {
-      // Carve lean: the body tilts into the turn (after the stance rotation).
-      this.body.rotateOnWorldAxis(Z_AXIS, -lean);
-    }
-    if (p.tumble > 0) {
-      this.body.rotateX(p.tumble * Math.PI * 4);
-      this.board.rotation.x = p.tumble * Math.PI * 4;
-    } else {
-      this.board.rotation.x = 0;
+    // Hand in the snow? (for the spray)
+    this.hand.touching = false;
+    if (dragHand >= 0 && reach > 0.6) {
+      const hp = this.wrist[dragHand];
+      if (this.snowN.dot(hp) - snowD < 0.09) {
+        this.object.updateMatrixWorld(true);
+        this.hand.world.copy(hp).applyMatrix4(this.rig.matrixWorld);
+        this.hand.touching = true;
+      }
     }
   }
+
+  private readonly tmpV = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+  private tmp(x: number, y: number, z: number): THREE.Vector3 {
+    return this.tmpV.set(x, y, z);
+  }
+
+  /**
+   * Waist bend (rad, forward +) that puts a shoulder `height` above the snow plane,
+   * the solution closest to `current`. Torso = yaw ψ then bend β around the pelvis:
+   * h(β) = A + B·sin β + C·cos β. Null if it can't get there.
+   */
+  private bendToReach(pelvis: THREE.Vector3, yaw: number, zl: number, toe: number, snowD: number, height: number, current: number): number | null {
+    const st = Math.sin(toe);
+    const ct = Math.cos(toe);
+    const sy = RIG.shoulderY;
+    const A = -st * (pelvis.x + zl * Math.sin(yaw)) + ct * pelvis.y - snowD;
+    const B = -st * sy * Math.cos(yaw);
+    const C = ct * sy;
+    const now = A + B * Math.sin(current) + C * Math.cos(current);
+    if (now <= height) return null; // already close enough
+    const R = Math.hypot(B, C);
+    const k = (height - A) / R;
+    if (Math.abs(k) > 1) return null;
+    const phi = Math.atan2(B, C);
+    const a = phi + Math.acos(k);
+    const b = phi - Math.acos(k);
+    const pick = Math.abs(wrap(a - current)) < Math.abs(wrap(b - current)) ? a : b;
+    const out = current + wrap(pick - current);
+    return Math.max(-0.7, Math.min(1.2, out));
+  }
+
+  /** out = from + f·forward + n·up + z along the board (snow-aligned frame). */
+  private at(out: THREE.Vector3, from: THREE.Vector3, f: number, n: number, z: number): THREE.Vector3 {
+    return out.copy(from).addScaledVector(this.snowF, f).addScaledVector(this.snowN, n).add(this.tmpV.set(0, 0, z));
+  }
+}
+
+function wrap(a: number): number {
+  return a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+}
+
+function mix(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpTo(v: THREE.Vector3, to: THREE.Vector3, t: number): void {
+  if (t > 0) v.lerp(to, Math.min(1, t));
 }

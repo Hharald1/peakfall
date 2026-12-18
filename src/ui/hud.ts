@@ -1,6 +1,8 @@
 // HTML overlay: title screen, in-run HUD, steer stick, short messages.
 
 import { strings } from './strings';
+import { tuning } from '../config/tuning';
+import { STEER_RANGE_PX } from '../input/input';
 import type { LandingGrade } from '../player/landing';
 import type { ProximityTier } from '../player/proximity';
 
@@ -198,8 +200,11 @@ export class Hud {
       return;
     }
     this.stick.classList.remove('hidden');
-    this.stick.style.transform = `translate(${originX - 60}px, ${y - 60}px)`;
-    this.stickKnob.style.transform = `translateX(${Math.max(-70, Math.min(70, currentX - originX))}px)`;
+    this.stick.style.transform = `translate(${originX - STEER_RANGE_PX}px, ${y - STEER_RANGE_PX}px)`;
+    const dx = Math.max(-STEER_RANGE_PX, Math.min(STEER_RANGE_PX, currentX - originX));
+    this.stickKnob.style.transform = `translateX(${dx}px)`;
+    // Past the carve threshold the knob lights up: that's a real carve.
+    this.stickKnob.classList.toggle('carve', Math.abs(dx) >= tuning.riding.carveThreshold * STEER_RANGE_PX);
   }
 
   update(dt: number): void {

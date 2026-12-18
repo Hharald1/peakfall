@@ -3,7 +3,7 @@
 // Used by the smoke test (?autopilot) and the title screen background.
 
 import { tuning } from '../config/tuning';
-import { wrapAngle, type Rider, type RiderInput } from '../player/rider';
+import { steerForAngle, wrapAngle, type Rider, type RiderInput } from '../player/rider';
 import type { TerrainSampler } from '../world/terrain';
 
 export class Autopilot {
@@ -37,8 +37,7 @@ export class Autopilot {
     const desired = Math.atan2(targetX - rider.pos.x, lookAhead);
     const diff = wrapAngle(desired - rider.heading);
     // Steer sets a carve angle relative to the course (see Rider.courseHeading).
-    const maxCarve = (tuning.riding.maxCarveDeg * Math.PI) / 180;
-    const steer = Math.max(-1, Math.min(1, wrapAngle(desired - rider.courseHeading()) / maxCarve));
+    const steer = steerForAngle(wrapAngle(desired - rider.courseHeading()));
 
     let hold = false;
     let released = false;
@@ -97,7 +96,7 @@ export class Autopilot {
     const plan = this.airPlan;
     // Whenever the last spin has come round and there's time for another 360, swipe twice more.
     const spinDone = Math.abs(rider.air.spinTarget - rider.air.spin) < 1e-3;
-    const fullTurn = 360 / tuning.tricks.spinRate;
+    const fullTurn = 360 / tuning.tricks.spinRate + 2 * tuning.tricks.spinEase;
     if (rider.airTime > 0.1 && spinDone && plan.swipes === 0 && timeLeft > fullTurn + 0.1) plan.swipes = 2;
     let spin = 0;
     plan.swipeTimer -= dt;

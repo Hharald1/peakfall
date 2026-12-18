@@ -7,8 +7,9 @@ import { FixedLoop, SIM_DT } from './core/loop';
 import { createTerrain, type TerrainSampler } from './world/terrain';
 import { TerrainStreamer } from './world/chunks';
 import { Sky } from './world/sky';
-import { Rider, wrapAngle, type RiderInput } from './player/rider';
+import { Rider, type RiderInput } from './player/rider';
 import { PrimitiveRider } from './rider/primitiveRider';
+import { RiderAnimator } from './rider/animator';
 import { CameraRig } from './camera/cameraRig';
 import { Input } from './input/input';
 import { SnowParticles } from './fx/particles';
@@ -26,9 +27,6 @@ type AppState = 'title' | 'run';
 
 /** Carve-boost spark colours per level. */
 const BOOST_COLORS = [0x6fd3ff, 0xffa53a, 0xff5ad8];
-const Y_UP = new THREE.Vector3(0, 1, 0);
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 export interface GameOptions {
   autopilot: boolean; // bot rides during the run (smoke test)
@@ -44,6 +42,7 @@ export class Game {
   private rider!: Rider;
   private readonly sky: Sky;
   private readonly visual = new PrimitiveRider();
+  private animator!: RiderAnimator;
   private camRig!: CameraRig;
   private readonly input: Input;
   private readonly particles = new SnowParticles();
@@ -65,18 +64,7 @@ export class Game {
   private dpr: number;
   private readonly maxDpr: number;
   private fpsAcc = { frames: 0, time: 0 };
-  private readonly renderPos = new THREE.Vector3();
-  private readonly tmp = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
-  private wingBlend = 0;
-  private readonly tiltQ = new THREE.Quaternion();
-  private readonly q1 = new THREE.Quaternion();
-  private readonly q2 = new THREE.Quaternion();
-  private readonly q3 = new THREE.Quaternion();
-  private readonly q4 = new THREE.Quaternion();
-  private readonly q5 = new THREE.Quaternion();
-  private carveLean = 0; // rad, visual bank into the turn (right positive)
-  private flipTurn = 0; // 0..1: body turned 90° to face downhill during a flip
   private flights = 0;
   private grades: string[] = [];
 
@@ -142,6 +130,8 @@ export class Game {
     this.streamer = new TerrainStreamer(this.terrain, tuning.world.seed);
     this.scene.add(this.streamer.group);
     this.rider = new Rider(this.terrain, this.streamer.colliders);
+    if (this.animator) this.animator.setTerrain(this.terrain);
+    else this.animator = new RiderAnimator(this.visual, this.terrain);
     this.camRig = new CameraRig(this.terrain);
     this.autopilot = new Autopilot(this.terrain);
     this.features = new Features(this.terrain);
@@ -186,6 +176,7 @@ export class Game {
   private startRun(titleMode = false): void {
     this.score = new ScoreKeeper();
     this.rider.reset(-8, titleMode ? 10 : 8);
+    this.animator.reset();
     this.streamer.update(this.rider.pos.x, this.rider.pos.z, Infinity);
     this.camRig.snap(this.rider.pos, this.rider.vel);
   }
@@ -316,6 +307,7 @@ export class Game {
           if (this.state === 'run') this.hud.pushFeed(strings.boost[e.level - 1], 'boost');
           break;
         case 'respawn':
+          this.animator.reset();
           this.camRig.snap(this.rider.pos, this.rider.vel);
           break;
         case 'takeoff':
@@ -330,64 +322,10 @@ export class Game {
     const r = this.rider;
     if (this.slowTimer > 0) this.slowTimer -= realDt;
     this.loop.timeScale = tuning.time.slowMo * (this.slowTimer > 0 ? this.slowScale : 1);
-    this.renderPos.lerpVectors(r.prevPos, r.pos, alpha);
-    const heading = r.prevHeading + (r.heading - r.prevHeading) * alpha;
-
-    // Rider visual: yaw from heading, tilt to the slope normal.
-    const o = this.visual.object;
-    o.position.copy(this.renderPos);
-    if (r.mode === 'wingsuit') {
-      // Flight attitude: yaw, pitch along the flight path, bank, plus barrel roll.
-      const f = r.flight;
-      const roll = r.rollTimer > 0 ? r.rollDir * Math.PI * 2 * (1 - r.rollTimer / tuning.wingsuit.barrelRollTime) : 0;
-      const target = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.gamma, -heading, -f.phi - roll, 'YXZ'));
-      o.quaternion.slerp(target, Math.min(1, realDt * 12));
-    } else {
-      // Tilt to the snow (smoothed), then yaw (spins), flip and press directly so fast spins stay crisp.
-      const up = r.mode === 'riding' ? r.normal : this.tmp.set(0, 1, 0);
-      const tilt = this.q1.setFromUnitVectors(Y_UP, up);
-      this.tiltQ.slerp(tilt, r.mode === 'riding' ? Math.min(1, realDt * 20) : Math.min(1, realDt * 5));
-      const yaw = this.q2.setFromAxisAngle(Y_UP, -heading);
-      const pitch = (r.mode === 'air' ? -r.air.flip : 0) + (r.press === 'nose' ? -0.22 : r.press === 'tail' ? 0.22 : 0);
-      const flip = this.q3.setFromAxisAngle(X_AXIS, pitch);
-
-      // Carve bank: rider and board lean into the turn together, pivoting on the edge.
-      // Mix of the real turn (tan lean = v·ω / g) and the thumb, so it answers right away.
-      const maxLean = (tuning.riding.maxLeanDeg * Math.PI) / 180;
-      let leanTarget = 0;
-      if (r.mode === 'riding' && r.speed > 2) {
-        const omega = wrapAngle(r.heading - r.prevHeading) * 60;
-        const physical = Math.atan((r.speed * omega) / tuning.riding.gravity);
-        const fromThumb = r.steer * maxLean * 0.75 * Math.min(1, r.speed / 12);
-        leanTarget = Math.max(-maxLean, Math.min(maxLean, physical * 0.6 + fromThumb));
-      } else if (r.mode === 'grinding') {
-        leanTarget = r.grind.balance * 0.35;
-      }
-      this.carveLean += (leanTarget - this.carveLean) * Math.min(1, realDt * tuning.riding.leanResponse);
-      const bank = this.q4.setFromAxisAngle(Z_AXIS, -this.carveLean);
-
-      // Flips: turn the body 90° to face down the hill (board across), tuck, then flip.
-      const flipping = r.mode === 'air' && (Math.abs(r.air.flipTarget - r.air.flip) > 0.05 || Math.abs(wrapAngle(r.air.flip)) > 0.35);
-      this.flipTurn += ((flipping ? 1 : 0) - this.flipTurn) * Math.min(1, realDt * 10);
-      const turn = this.q5.setFromAxisAngle(Y_UP, (r.switchStance ? -1 : 1) * (Math.PI / 2) * this.flipTurn);
-      o.quaternion.copy(this.tiltQ).multiply(yaw).multiply(bank).multiply(flip).multiply(turn);
-      if (r.press) o.position.y += 0.18;
-    }
-    this.wingBlend += ((r.mode === 'wingsuit' ? 1 : 0) - this.wingBlend) * Math.min(1, realDt * 8);
+    // The animator places and poses the rider (smoothed, so nothing pops).
+    this.animator.update(r, alpha, realDt, this.time);
+    const renderPos = this.animator.renderPos;
     const speed = r.speed;
-    this.visual.setPose({
-      lean: r.mode === 'crashed' ? 0 : r.mode === 'grinding' ? r.grind.balance * 2 : r.steer * Math.min(1, speed / 10),
-      bank: this.carveLean / ((tuning.riding.maxLeanDeg * Math.PI) / 180),
-      crouch: Math.max(r.tuck ? 0.5 + r.charge * 0.5 : 0, this.flipTurn, (Math.abs(this.carveLean) / ((tuning.riding.maxLeanDeg * Math.PI) / 180)) * 0.55),
-      squash: r.squash,
-      air: r.mode === 'air',
-      tumble: r.mode === 'crashed' ? 1 - r.crashTimer / tuning.crash.tumbleTime : 0,
-      time: this.time,
-      wingsuit: this.wingBlend,
-      flare: r.flareTimer > 0 ? 1 : 0,
-      grab: r.mode === 'air' && r.air.grab !== null,
-      switchStance: r.switchStance,
-    });
 
     // Carve spray from the board edge.
     if (r.mode === 'riding' && speed > 3) {
@@ -399,22 +337,26 @@ export class Game {
       // A charged carve sprays coloured sparks (blue → orange → pink), like a drift.
       const level = r.carveLevel;
       if (level > 0) this.particles.setTint(BOOST_COLORS[level - 1]);
-      this.particles.spray(this.renderPos, r.vel, this.side, Math.max(amount, level > 0 ? 0.5 : 0), tuning.fx.sprayRate, realDt);
+      this.particles.spray(renderPos, r.vel, this.side, Math.max(amount, level > 0 ? 0.5 : 0), tuning.fx.sprayRate, realDt);
       this.particles.setTint();
+    }
+    // Hand dragging in the snow during a deep carve.
+    if (r.mode === 'riding' && this.visual.hand.touching) {
+      this.particles.spray(this.visual.hand.world, r.vel, this.side, 0.35 * Math.min(1, speed / 15), tuning.fx.sprayRate * 0.5, realDt);
     }
     // Boost trail behind the board.
     if (r.mode === 'riding' && r.boostTimer > 0) {
       this.particles.setTint(0xffd27a);
-      this.particles.trail(this.renderPos, 3);
+      this.particles.trail(renderPos, 3);
       this.particles.setTint();
     }
     this.particles.update(realDt);
 
-    this.camRig.update(this.renderPos, r.vel, realDt);
-    this.sky.update(this.camRig.camera, this.renderPos);
+    this.camRig.update(renderPos, r.vel, realDt);
+    this.sky.update(this.camRig.camera, renderPos);
     this.streamer.update(r.pos.x, r.pos.z, 2);
     this.features.update(r.pos.z, tuning.world.viewDistance, this.time);
-    this.flightFx.update(r, this.renderPos, realDt, this.time, this.state === 'run');
+    this.flightFx.update(r, renderPos, realDt, this.time, this.state === 'run');
     this.audio.update(speed, Math.min(1, r.carve / 10), r.mode === 'riding', r.surface === 'ice');
 
     if (this.state === 'run') this.hud.setStats(speed, r.distance);

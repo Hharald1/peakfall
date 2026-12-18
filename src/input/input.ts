@@ -8,7 +8,7 @@ export interface InputState {
   released: boolean; // consumed once per sim step via consumeRelease()
 }
 
-const STEER_RANGE_PX = 70; // thumb travel for full steer
+export const STEER_RANGE_PX = 80; // thumb travel for full steer
 
 const SWIPE_MIN_PX = 45;
 const SWIPE_MAX_MS = 350;

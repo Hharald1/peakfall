@@ -33,6 +33,9 @@ export const tuning = {
     tuckDrag: 0.0047,
     turnRate: 2.6, // rad/s the board turns toward the wanted carve angle (low speed)
     maxCarveDeg: 62, // max steering: biggest carve angle away from straight down the course
+    steerCurve: 1.6, // >1 = progressive: small drags turn gently, only big drags turn hard
+    steerEase: 6, // 1/s how softly the board settles on its angle (higher = snappier)
+    carveThreshold: 0.72, // stick deflection (0..1) where a real carve starts (deep lean, hand in the snow, boost)
     highSpeedTurnFactor: 0.55, // turn rate multiplier at 25 m/s
     steerResponse: 14, // how fast actual steer follows input (1/s) – ~0.25 s full carve
     snapTolerance: 0.06, // m, max gap still treated as ground contact
@@ -41,8 +44,9 @@ export const tuning = {
     chargeTime: 0.6, // s to full ollie charge
     airTurnRate: 1.1, // rad/s air steering
     airMaxAngleDeg: 25, // max board angle away from the flight direction (keeps landings clean)
-    maxLeanDeg: 52, // how far the rider and board bank into a carve (visual)
-    leanResponse: 9, // 1/s how fast the bank follows
+    lightLeanDeg: 14, // bank for small stick moves (gentle turns)
+    maxLeanDeg: 52, // bank at full lock: a deep carve (visual)
+    leanSmoothTime: 0.18, // s for the bank to follow the stick (higher = softer, flowier edge changes)
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
   },
@@ -116,8 +120,10 @@ export const tuning = {
     perfectSlowMoTime: 0.6,
   },
   tricks: {
-    spinRate: 540, // °/s
-    flipTime: 0.7, // s per flip
+    spinRate: 600, // °/s at full speed
+    spinEase: 0.07, // s to wind a spin up to full speed (and to slow it down at the end)
+    flipTime: 0.7, // s per flip (wind-up included)
+    flipEase: 0.1, // s to wind a flip up to full speed
     spinLandTolerance: 35, // ° off a 180 step still lands
     flipLandTolerance: 45, // ° off upright still lands
     grabMinHold: 0.12, // s before a hold in the air counts as a grab
