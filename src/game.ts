@@ -7,7 +7,7 @@ import { FixedLoop, SIM_DT } from './core/loop';
 import { createTerrain, type TerrainSampler } from './world/terrain';
 import { TerrainStreamer } from './world/chunks';
 import { Sky } from './world/sky';
-import { Rider, type RiderInput } from './player/rider';
+import { Rider, wrapAngle, type RiderInput } from './player/rider';
 import { PrimitiveRider } from './rider/primitiveRider';
 import { CameraRig } from './camera/cameraRig';
 import { Input } from './input/input';
@@ -27,6 +27,7 @@ type AppState = 'title' | 'run';
 /** Carve-boost spark colours per level. */
 const BOOST_COLORS = [0x6fd3ff, 0xffa53a, 0xff5ad8];
 const Y_UP = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 export interface GameOptions {
@@ -72,6 +73,10 @@ export class Game {
   private readonly q1 = new THREE.Quaternion();
   private readonly q2 = new THREE.Quaternion();
   private readonly q3 = new THREE.Quaternion();
+  private readonly q4 = new THREE.Quaternion();
+  private readonly q5 = new THREE.Quaternion();
+  private carveLean = 0; // rad, visual bank into the turn (right positive)
+  private flipTurn = 0; // 0..1: body turned 90° to face downhill during a flip
   private flights = 0;
   private grades: string[] = [];
 
@@ -345,14 +350,35 @@ export class Game {
       const yaw = this.q2.setFromAxisAngle(Y_UP, -heading);
       const pitch = (r.mode === 'air' ? -r.air.flip : 0) + (r.press === 'nose' ? -0.22 : r.press === 'tail' ? 0.22 : 0);
       const flip = this.q3.setFromAxisAngle(X_AXIS, pitch);
-      o.quaternion.copy(this.tiltQ).multiply(yaw).multiply(flip);
+
+      // Carve bank: rider and board lean into the turn together, pivoting on the edge.
+      // Mix of the real turn (tan lean = v·ω / g) and the thumb, so it answers right away.
+      const maxLean = (tuning.riding.maxLeanDeg * Math.PI) / 180;
+      let leanTarget = 0;
+      if (r.mode === 'riding' && r.speed > 2) {
+        const omega = wrapAngle(r.heading - r.prevHeading) * 60;
+        const physical = Math.atan((r.speed * omega) / tuning.riding.gravity);
+        const fromThumb = r.steer * maxLean * 0.75 * Math.min(1, r.speed / 12);
+        leanTarget = Math.max(-maxLean, Math.min(maxLean, physical * 0.6 + fromThumb));
+      } else if (r.mode === 'grinding') {
+        leanTarget = r.grind.balance * 0.35;
+      }
+      this.carveLean += (leanTarget - this.carveLean) * Math.min(1, realDt * tuning.riding.leanResponse);
+      const bank = this.q4.setFromAxisAngle(Z_AXIS, -this.carveLean);
+
+      // Flips: turn the body 90° to face down the hill (board across), tuck, then flip.
+      const flipping = r.mode === 'air' && (Math.abs(r.air.flipTarget - r.air.flip) > 0.05 || Math.abs(wrapAngle(r.air.flip)) > 0.35);
+      this.flipTurn += ((flipping ? 1 : 0) - this.flipTurn) * Math.min(1, realDt * 10);
+      const turn = this.q5.setFromAxisAngle(Y_UP, (r.switchStance ? -1 : 1) * (Math.PI / 2) * this.flipTurn);
+      o.quaternion.copy(this.tiltQ).multiply(yaw).multiply(bank).multiply(flip).multiply(turn);
       if (r.press) o.position.y += 0.18;
     }
     this.wingBlend += ((r.mode === 'wingsuit' ? 1 : 0) - this.wingBlend) * Math.min(1, realDt * 8);
     const speed = r.speed;
     this.visual.setPose({
       lean: r.mode === 'crashed' ? 0 : r.mode === 'grinding' ? r.grind.balance * 2 : r.steer * Math.min(1, speed / 10),
-      crouch: r.tuck ? 0.5 + r.charge * 0.5 : 0,
+      bank: this.carveLean / ((tuning.riding.maxLeanDeg * Math.PI) / 180),
+      crouch: Math.max(r.tuck ? 0.5 + r.charge * 0.5 : 0, this.flipTurn, (Math.abs(this.carveLean) / ((tuning.riding.maxLeanDeg * Math.PI) / 180)) * 0.55),
       squash: r.squash,
       air: r.mode === 'air',
       tumble: r.mode === 'crashed' ? 1 - r.crashTimer / tuning.crash.tumbleTime : 0,
