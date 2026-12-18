@@ -36,11 +36,11 @@ describe('progressive steering', () => {
     for (const s of [-1, -0.6, -0.2, 0, 0.3, 0.72, 1]) expect(steerForAngle(carveAngle(s))).toBeCloseTo(s, 9);
   });
 
-  /** Ride 3 s with a steady stick; report the board angle, the carving flag and boost charges. */
+  /** Ride 3 s with a steady stick; report the board angle, the carving flag and rebounds. */
   function hold(steer: number) {
     const r = new Rider(slope(), new ColliderHash());
     r.reset(-8, 14);
-    let charges = 0;
+    let rebounds = 0;
     let carvingFrames = 0;
     let maxStep = 0;
     let lastStep = Infinity;
@@ -53,25 +53,26 @@ describe('progressive steering', () => {
       if (i > 30 && stepAbs > lastStep + 1e-9) growing++;
       lastStep = stepAbs;
       if (r.carving) carvingFrames++;
-      charges += r.events.filter((e) => e.type === 'charge').length;
+      rebounds += r.events.filter((e) => e.type === 'rebound').length;
       r.events.length = 0;
     }
-    return { angle: wrapAngle(r.heading - r.courseHeading()), carvingFrames, charges, maxStep, growing };
+    return { angle: wrapAngle(r.heading - r.courseHeading()), carvingFrames, rebounds, maxStep, growing, flex: r.edge.flex };
   }
 
-  it('half stick: a gentle turn, no carve, no boost charge', () => {
+  it('half stick: a gentle turn, no carve, the board stays unbent', () => {
     const h = hold(0.5);
     expect(h.angle).toBeGreaterThan(5 * DEG);
     expect(h.angle).toBeLessThan(0.4 * max);
     expect(h.carvingFrames).toBe(0);
-    expect(h.charges).toBe(0);
+    expect(h.flex).toBe(0);
   });
 
-  it('full stick: a real carve that charges the boost', () => {
+  it('full stick: a real carve that bends the board (no rebound until the edge changes)', () => {
     const h = hold(1);
     expect(h.angle).toBeGreaterThan(0.9 * max);
     expect(h.carvingFrames).toBeGreaterThan(60);
-    expect(h.charges).toBeGreaterThan(0);
+    expect(h.flex).toBeGreaterThan(tuning.carving.minFlex);
+    expect(h.rebounds).toBe(0);
   });
 
   it('the board eases onto its angle instead of stopping dead', () => {

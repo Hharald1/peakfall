@@ -25,9 +25,6 @@ import { fmt } from './ui/hud';
 
 type AppState = 'title' | 'run';
 
-/** Carve-boost spark colours per level. */
-const BOOST_COLORS = [0x6fd3ff, 0xffa53a, 0xff5ad8];
-
 export interface GameOptions {
   autopilot: boolean; // bot rides during the run (smoke test)
   smoke: boolean; // skip the title, deterministic-ish settings
@@ -53,7 +50,7 @@ export class Game {
   private features!: Features;
   private score = new ScoreKeeper();
   private tricksLanded = 0;
-  private boosts = 0;
+  private rebounds = 0;
   private slowTimer = 0;
   private slowScale = 1;
   private readonly debug = new DebugPanel();
@@ -94,7 +91,7 @@ export class Game {
       if (code === 'F1' || code === 'Backquote') this.debug.toggle();
       if (code === 'KeyR' && this.state === 'run') this.startRun();
     };
-    this.input.onStick = (o, y, c) => this.hud.setStick(o, y, c);
+    this.input.onStick = (ox, oy, x, y) => this.hud.setStick(ox, oy, x, y, this.rider?.mode === 'riding');
     this.hud.onWings = () => this.input.pressWings();
     this.debug.onWorldChange = () => {
       this.buildWorld();
@@ -162,7 +159,7 @@ export class Game {
       flights: this.flights,
       score: this.score.combo.banked + this.score.combo.pot,
       tricks: this.tricksLanded,
-      boosts: this.boosts,
+      rebounds: this.rebounds,
       grades: this.grades.join(','),
       speedKmh: this.rider.speed * 3.6,
       distance: this.rider.distance,
@@ -216,6 +213,7 @@ export class Game {
       input = {
         steer: r.steer,
         pitch: r.pitch,
+        brake: r.brake,
         hold: r.hold,
         released: this.input.consumeRelease(),
         deploy: g.spread,
@@ -294,17 +292,11 @@ export class Game {
           this.camRig.kick(0.8);
           if (this.state === 'run' && e.reason !== 'bail') this.hud.flash(strings.crashed);
           break;
-        case 'charge':
-          this.audio.charge(e.level);
-          break;
-        case 'boost':
-          this.boosts++;
-          this.audio.boost(e.level);
-          this.camRig.kick(0.15 + 0.08 * e.level);
-          this.particles.setTint(BOOST_COLORS[e.level - 1]);
-          this.particles.burst(this.rider.pos, this.rider.vel, 12 + 8 * e.level, 0.6);
-          this.particles.setTint();
-          if (this.state === 'run') this.hud.pushFeed(strings.boost[e.level - 1], 'boost');
+        case 'rebound':
+          // The board springs back at the edge change: a puff of snow and a soft snap.
+          this.rebounds++;
+          this.audio.rebound(e.strength);
+          this.particles.burst(this.rider.pos, this.rider.vel, Math.round(6 + 10 * e.strength), 0.45);
           break;
         case 'respawn':
           this.animator.reset();
@@ -327,28 +319,22 @@ export class Game {
     const renderPos = this.animator.renderPos;
     const speed = r.speed;
 
-    // Carve spray from the board edge.
+    // Snow spray from the board edge: a little from a clean carve, a lot when the board
+    // slides (a skid or the brake). It flies the way the board is sliding.
     if (r.mode === 'riding' && speed > 3) {
-      const carve = Math.min(1, r.carve / 12);
+      const load = Math.min(1, r.carve / 20);
+      const skid = Math.min(1, r.edge.skid / 4);
       const powder = r.surface === 'powder' ? 1.8 : r.surface === 'ice' ? 0.3 : 1;
-      const amount = Math.min(1, (0.15 + carve) * (speed / 20)) * powder;
+      const amount = Math.min(1, (0.12 + 0.3 * load) * Math.min(1, speed / 18) + skid * Math.min(1, speed / 8)) * powder;
       r.forward(this.side);
-      this.side.set(-this.side.z, 0, this.side.x).multiplyScalar(-Math.sign(r.steer || 1));
-      // A charged carve sprays coloured sparks (blue → orange → pink), like a drift.
-      const level = r.carveLevel;
-      if (level > 0) this.particles.setTint(BOOST_COLORS[level - 1]);
-      this.particles.spray(renderPos, r.vel, this.side, Math.max(amount, level > 0 ? 0.5 : 0), tuning.fx.sprayRate, realDt);
-      this.particles.setTint();
+      this.side.set(-this.side.z, 0, this.side.x); // across the board, toward the toes of a regular rider
+      const slide = this.side.x * r.vel.x + this.side.z * r.vel.z;
+      this.side.multiplyScalar(Math.abs(slide) > 0.5 ? Math.sign(slide) : -Math.sign(r.steer || 1));
+      this.particles.spray(renderPos, r.vel, this.side, amount, tuning.fx.sprayRate, realDt);
     }
     // Hand dragging in the snow during a deep carve.
     if (r.mode === 'riding' && this.visual.hand.touching) {
       this.particles.spray(this.visual.hand.world, r.vel, this.side, 0.35 * Math.min(1, speed / 15), tuning.fx.sprayRate * 0.5, realDt);
-    }
-    // Boost trail behind the board.
-    if (r.mode === 'riding' && r.boostTimer > 0) {
-      this.particles.setTint(0xffd27a);
-      this.particles.trail(renderPos, 3);
-      this.particles.setTint();
     }
     this.particles.update(realDt);
 
@@ -357,7 +343,8 @@ export class Game {
     this.streamer.update(r.pos.x, r.pos.z, 2);
     this.features.update(r.pos.z, tuning.world.viewDistance, this.time);
     this.flightFx.update(r, renderPos, realDt, this.time, this.state === 'run');
-    this.audio.update(speed, Math.min(1, r.carve / 10), r.mode === 'riding', r.surface === 'ice');
+    // Scrape: loud when the board slides, a soft hiss from a clean carve.
+    this.audio.update(speed, Math.max(Math.min(1, r.edge.skid / 3), 0.4 * Math.min(1, r.carve / 20)), r.mode === 'riding', r.surface === 'ice');
 
     if (this.state === 'run') this.hud.setStats(speed, r.distance);
     const c = this.score.combo;

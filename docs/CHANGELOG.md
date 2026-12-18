@@ -1,5 +1,19 @@
 # PEAKFALL – changelog
 
+## Feedback round 5: real carving, braking, the right hand in the snow · 2026-12-18
+Alfred: turning left he puts the wrong arm in the snow; the carve boost is wrong – read up on how carving really works and build that; and he wants to brake: pull the left stick back and he skids ("kasar") to slow down a little. (Kept: hand in the snow only near full stick; edge changes are fast enough.)
+- **Right hand in the snow:** the hand on the inside of the turn goes down – rear hand on the toe side, front hand on the heel side, so turning left puts the left hand down (both stances). On the heel side the shoulders open toward the nose so the front hand reaches the snow; each hand eases on its own, so they hand over smoothly at the edge change, and the hand lifts off with the shoulder as he rises out of the carve.
+- **Real carving instead of the boost** (`src/player/edge.ts`, `tuning.carving`): a carving board runs along its edge like a rail, so a turn costs no speed – carving never makes you faster, gravity does. The edge only holds so much: no tighter than the board's sidecut (`minRadius` 3.5 m) and no harder than the rider can stand (`grip` 2.2 g on groomed snow), so at high speed the same stick gives a wider turn. Turning across the hill is how you control speed. Steering hard, the board may lead its path by up to `slipDeg` (3°) – a touch of skid that costs a little speed and throws spray; ease the stick over and the carve is clean.
+- **Rebound:** a deep, clean carve (stick in the orange zone) bends the board; switch edge and it springs back – legs stretch, a puff of snow, a soft snap, and a small push (up to `reboundSpeed` 1 m/s). Rhythm pays a little, no more coloured BOOST levels.
+- **Brake – "kasa":** pull the left stick back (the knob turns red; B on a keyboard). The board swings across its path (`brake.angleDeg` 80°) and skids on the edge; the further back, the harder it bites (from ≈ holding speed to a hockey stop from 50 km/h in ~1.5 s). Lean the stick to a side to choose which way, else he skids on his heel edge. He sits into the hill with his arms out in front, and the skid sprays snow the way he's sliding. Let go and he rides on.
+- **Spray and sound follow the edge:** a clean carve throws a little snow and hisses; a skid or brake sprays and scrapes.
+
+### Decisions
+- Research (Wikipedia "Carved turn", physics papers on carving skis/boards, instructor manuals on rebound and the eurocarve): carving adds no energy; skidding scrubs speed; speed is controlled by turn shape; real carve radii are limited by sidecut and g-force; board flex stored in a carve releases at the edge change (rebound). The model follows these, with game-friendly numbers.
+- Normal steering always carves (the board can't twist far off its path); skidding on purpose is the brake. That keeps the stick forgiving on a phone: flicking it doesn't throw you into big slides, it just gives a slightly skiddy, spray-throwing turn.
+- The board's turning now starts and stops over a few frames (`riding.turnAccel`), so brake swings and sudden stick changes don't pop.
+- Brake comes from the touch stick's pull-back only (keyboard: B), so holding Down/S to charge an ollie never brakes.
+
 ## Feedback round 4: flow, hand in the snow, progressive steering · 2026-12-18
 Alfred: happy with the flip, but the legs should look like his picture (knees tucked up); more "flow" – he moves jerkily, should move like a person; in a carve he should put his hand down in the snow; turns should follow how far you drag – only carve when the stick is pulled far.
 - **New rider rig:** the same blocky rider, now with knees and elbows that bend (two-bone IK with a soft reach, so limbs never snap straight). He crouches, tucks, grabs and reaches like a person.

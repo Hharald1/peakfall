@@ -131,14 +131,14 @@ export class Hud {
   }
 
   /** A line in the trick feed; kind colors it. */
-  pushFeed(text: string, kind: 'trick' | 'bank' | 'lose' | 'boost' = 'trick'): void {
+  pushFeed(text: string, kind: 'trick' | 'bank' | 'lose' = 'trick'): void {
     const el = document.createElement('div');
     el.className = `item ${kind}`;
     el.textContent = text;
     this.feedEl.prepend(el);
     while (this.feedEl.children.length > 3) this.feedEl.lastElementChild?.remove();
-    window.setTimeout(() => el.classList.add('fade'), kind === 'trick' || kind === 'boost' ? 1600 : 2200);
-    window.setTimeout(() => el.remove(), kind === 'trick' || kind === 'boost' ? 2200 : 2800);
+    window.setTimeout(() => el.classList.add('fade'), kind === 'trick' ? 1600 : 2200);
+    window.setTimeout(() => el.remove(), kind === 'trick' ? 2200 : 2800);
   }
 
   setBalance(show: boolean, balance: number): void {
@@ -194,18 +194,23 @@ export class Hud {
     this.msgTimer = seconds;
   }
 
-  setStick(originX: number, y: number, currentX: number): void {
+  setStick(originX: number, originY: number, x: number, y: number, riding: boolean): void {
     if (originX < 0) {
       this.stick.classList.add('hidden');
       return;
     }
     this.stick.classList.remove('hidden');
-    this.stick.style.transform = `translate(${originX - STEER_RANGE_PX}px, ${y - STEER_RANGE_PX}px)`;
-    const dx = Math.max(-STEER_RANGE_PX, Math.min(STEER_RANGE_PX, currentX - originX));
-    this.stickKnob.style.transform = `translateX(${dx}px)`;
-    // Past the carve threshold the knob lights up: that's a real carve.
-    this.stickKnob.classList.toggle('carve', Math.abs(dx) >= tuning.riding.carveThreshold * STEER_RANGE_PX);
+    const R = STEER_RANGE_PX;
+    this.stick.style.transform = `translate(${originX - R}px, ${originY - R}px)`;
+    const dx = Math.max(-R, Math.min(R, x - originX));
+    const dy = Math.max(-R, Math.min(R, y - originY));
+    this.stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    // Pulled back: braking. Past the carve threshold to the side: a real carve.
+    const braking = riding && dy > tuning.brake.deadZone * R;
+    this.stickKnob.classList.toggle('brake', braking);
+    this.stickKnob.classList.toggle('carve', !braking && Math.abs(dx) >= tuning.riding.carveThreshold * R);
   }
+
 
   update(dt: number): void {
     if (this.shownScore !== this.targetScore) {

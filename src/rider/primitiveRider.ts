@@ -17,9 +17,10 @@ export interface RiderPose {
   dt: number; // s since the last pose (secondary motion)
   time: number;
   crouch: number; // 0..1 knees bend, hips drop
-  squash: number; // 0..~1 landing absorption (springy)
+  squash: number; // −0.5..1 landing absorption (springy); below 0 the legs stretch (carve rebound)
   tuck: number; // 0..1 flip tuck: knees to the chest, board pulled up, one arm out
   carve: number; // 0..1 carve depth: lean in, inside hand down to the snow
+  brake: number; // 0..1 skidding to a stop: arms out in front for balance
   bank: number; // rad the game banks the rig, + toward object +X
   steer: number; // −1..1 smoothed steer (upper body leads the turn)
   air: number; // 0..1 airborne: arms out for balance
@@ -39,6 +40,7 @@ export interface RiderPose {
 
 export interface HandContact {
   touching: boolean; // inside hand is dragging in the snow
+  index: number; // which hand: 0 = left, 1 = right (turn left → left hand)
   readonly world: THREE.Vector3;
 }
 
@@ -64,6 +66,8 @@ const GRABS: Record<GrabName, GrabDef> = {
   STALEFISH: { hand: 'back', at: [-0.02, 0.04, 0.16], roll: -0.25, pitch: 0 },
 };
 
+/** How far from the shoulder the hand may reach for the snow in a carve (m, arm + a little stretch). */
+const DRAG_REACH = 0.62;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
@@ -83,7 +87,7 @@ export interface RiderJoints {
 
 export class PrimitiveRider implements RiderVisual {
   readonly object = new THREE.Group(); // positioned/rotated by the animator (board on the snow)
-  readonly hand: HandContact = { touching: false, world: new THREE.Vector3() };
+  readonly hand: HandContact = { touching: false, index: 0, world: new THREE.Vector3() };
   private readonly rig = new THREE.Group(); // stance, tumble and the wingsuit body turn
   private readonly body: RiderBody;
   private readonly hands = [new SmoothVec3(), new SmoothVec3()];
@@ -109,7 +113,8 @@ export class PrimitiveRider implements RiderVisual {
   private readonly grabAt = new THREE.Vector3();
   private readonly hinge = new THREE.Vector3();
   // Derived pose values get their own easing, so nothing in the body can jump between frames.
-  private readonly ease = { toe: new Smooth(), heel: new Smooth(), reach: new Smooth(), bend: new Smooth(), yaw: new Smooth() };
+  private readonly ease = { toe: new Smooth(), heel: new Smooth(), reach: [new Smooth(), new Smooth()], bend: new Smooth(), yaw: new Smooth() };
+  private readonly reach = [0, 0]; // per hand: 0..1 how far it reaches for the snow in a carve
   private primed = false;
   private bend = 0;
 
@@ -154,7 +159,8 @@ export class PrimitiveRider implements RiderVisual {
     // flows from one side to the other instead of switching poses in one frame.
     const carveToe = ease(this.ease.toe, p.carve * smoothstep(0, 0.35, toe) * ride, 0.1);
     const carveHeel = ease(this.ease.heel, p.carve * smoothstep(0, 0.35, -toe) * ride, 0.1);
-    const crouch = Math.min(1, p.crouch + p.squash * 0.7) * ride;
+    // (Squash < 0 is a stretch: the legs push long as the board springs back after a carve.)
+    const crouch = Math.max(0, Math.min(1, p.crouch + p.squash * 0.7)) * ride;
     const tuck = p.tuck * ride;
     const steerToe = p.steer * sw * ride;
     const lead = facing >= 0 ? 0 : 1; // hand/foot on the side he's moving toward
@@ -200,8 +206,9 @@ export class PrimitiveRider implements RiderVisual {
 
     // --- Upper body: opens toward the nose, bends forward with the knees, leans into the carve.
     let bend = (0.12 + crouch * 0.35 + tuck * 0.5 - carveToe * 0.2 + p.air * 0.08 + carveHeel * 0.1) * ride;
-    // Heelside carve: shoulders turn back toward the tail so the trailing hand can reach the snow.
-    const yaw = ease(this.ease.yaw, (facing * RIG.openYaw * (1 - carveHeel * 1.8) + steerToe * 0.15) * ride, 0.1);
+    // Heelside carve: shoulders open further toward where he's going, so the front hand
+    // comes down beside the front foot. (Relative to facing, so switch mirrors regular.)
+    const yaw = ease(this.ease.yaw, facing * (RIG.openYaw * (1 + carveHeel) + steerToe * 0.15) * ride, 0.1);
     const sideBend = (-facing * p.press * 0.18 + p.balance * p.rail * 0.25) * ride;
     // Grab: bend down toward the board so the hand gets there; nose/tail grabs lean to that end.
     const stanceFront = p.switchStance ? 1 : 0;
@@ -213,24 +220,30 @@ export class PrimitiveRider implements RiderVisual {
       if (solved !== null) bend += (solved - bend) * p.grabAmount * ride;
     }
     const endLean = g && Math.abs(g.at[2]) > 0.5 ? Math.sign(g.at[2]) * sw * 0.35 * p.grabAmount * ride : 0;
-    // Deep carve: bend at the waist just enough that the trailing hand reaches the snow.
-    // Only while leaning well over – the hand lifts before the edge change.
-    const reach = ease(this.ease.reach, smoothstep(0.35, 0.85, p.carve) * smoothstep(0.2, 0.5, Math.abs(toe)) * ride, 0.12);
+    // Deep carve: the hand on the inside of the turn goes down to the snow – the rear hand
+    // on the toe edge, the front hand on the heel edge, so a left turn puts the left hand
+    // down. Only while leaning well over: the hand lifts before the edge change, and each
+    // hand eases on its own so the other one takes over smoothly. Bend at the waist just
+    // enough that the hand gets there.
+    const reachT = smoothstep(0.35, 0.85, p.carve) * smoothstep(0.2, 0.5, Math.abs(toe)) * ride;
+    const reach = this.reach;
+    reach[trail] = ease(this.ease.reach[trail], reachT * toeSide, 0.12);
+    reach[lead] = ease(this.ease.reach[lead], reachT * (1 - toeSide), 0.12);
     this.snowN.set(-Math.sin(toe), Math.cos(toe), 0); // world up in rig space (riding)
     this.snowF.set(Math.cos(toe), Math.sin(toe), 0); // forward over the toes, along the snow
     const snowD = this.snowN.x * side * 0.14; // snow plane passes through the inside edge
-    const dragHand = reach > 0.001 ? trail : -1;
-    if (dragHand >= 0) {
-      const zl = (dragHand === 0 ? -1 : 1) * RIG.shoulderHalf;
+    for (const i of [0, 1]) {
+      if (reach[i] <= 0.001) continue;
+      const zl = (i === 0 ? -1 : 1) * RIG.shoulderHalf;
       const solved = this.bendToReach(pelvis.position, yaw, zl, toe, snowD, 0.5, bend);
-      if (solved !== null) bend += (solved - bend) * reach;
+      if (solved !== null) bend += (solved - bend) * reach[i];
     }
     bend = this.bend = ease(this.ease.bend, bend, 0.12);
     torso.position.copy(pelvis.position);
     torso.rotation.set(sideBend + endLean, yaw, -bend, 'YZX');
     torso.updateMatrix();
     // Head looks where he's going (over the leading shoulder), a bit less down than the chest.
-    const look = facing * 1.05 * ride - yaw + steerToe * 0.2;
+    const look = facing * (1.05 * ride + steerToe * 0.2) - yaw;
     head.rotation.set(0, look, bend * 0.55 - tuck * 0.45 + w * 0.9, 'YZX');
 
     // --- Arms: blend hand targets for the moment, then IK. Offsets are in a snow-aligned
@@ -244,22 +257,31 @@ export class PrimitiveRider implements RiderVisual {
       const t = this.target[i];
       // Riding: relaxed, a little forward and out; further forward the lower he crouches.
       this.at(t, s, mix(0.06 + crouch * 0.1, 0.18 + crouch * 0.12, f), mix(-0.4, -0.38, f) + crouch * 0.06, out * mix(0.17, 0.22, f));
+      // Braking: arms out in front for balance – reaching over the toes when he sits back
+      // on the heel edge, out wide when he's up on his toes.
+      lerpTo(t, this.at(this.v, s, mix(0.34, 0.02, toeSide), mix(-0.14, 0.06, toeSide), out * mix(mix(0.2, 0.36, f), 0.42, toeSide)), p.brake * ride);
       // In the air: out to the sides for balance.
       lerpTo(t, this.at(this.v, s, mix(0.02, 0.16, f), mix(-0.16, -0.12, f), out * 0.42), p.air);
       // On a rail: wide, windmilling against the wobble.
       lerpTo(t, this.at(this.v, s, 0.06, -0.04 + p.balance * 0.22 * (2 * f - 1), out * 0.5), p.rail);
     }
-    // Deep carve: the trailing hand goes down to the snow, the leading one balances.
-    if (dragHand >= 0) {
-      const s = this.shoulder[dragHand];
+    // Deep carve: the inside hand goes down to the snow, the other one balances.
+    for (const d of [0, 1]) {
+      if (reach[d] <= 0.001) continue;
+      const s = this.shoulder[d];
       const onSnow = this.v.copy(s).addScaledVector(this.snowN, -(this.snowN.dot(s) - snowD - 0.02));
       onSnow.addScaledVector(this.snowF, 0.08 * side).add(this.tmp(0, 0, 0.16 * facing)); // to the inside, trailing behind
-      lerpTo(this.target[dragHand], onSnow, reach);
-      const fs = this.shoulder[lead];
-      const out = lead === 0 ? -1 : 1;
-      // Toeside: up and out over the nose. Heelside: forward over the toes, for balance.
-      this.at(this.tmpB, fs, mix(0.42, -0.1, toeSide), mix(0, 0.18, toeSide), out * mix(0.18, 0.4, toeSide));
-      lerpTo(this.target[lead], this.tmpB, reach);
+      // Never further than the arm reaches: when he rises out of the carve the hand lifts
+      // off with the shoulder instead of being yanked up at full stretch.
+      const len = onSnow.distanceTo(s);
+      if (len > DRAG_REACH) onSnow.sub(s).multiplyScalar(DRAG_REACH / len).add(s);
+      lerpTo(this.target[d], onSnow, reach[d]);
+      const o = 1 - d;
+      const out = o === 0 ? -1 : 1;
+      // Toeside (rear hand down): front arm up and out over the nose.
+      // Heelside (front hand down): rear arm forward over the toes, for balance.
+      this.at(this.tmpB, this.shoulder[o], mix(0.42, -0.1, toeSide), mix(0, 0.18, toeSide), out * mix(0.18, 0.4, toeSide));
+      lerpTo(this.target[o], this.tmpB, reach[d]);
     }
     // Grab: one hand to the board.
     if (g && p.grabAmount > 0.001) lerpTo(this.target[grabHand], this.grabAt, p.grabAmount * ride);
@@ -280,8 +302,8 @@ export class PrimitiveRider implements RiderVisual {
       const t = this.target[i];
       t.add(this.v.set(-lag * t.z, 0, lag * t.x));
       // The hand in the snow follows a little tighter, so it stays planted.
-      const contact = i === dragHand ? reach : i === grabHand ? p.grabAmount * ride : 0;
-      const smoothed = this.hands[i].update(t, i === dragHand ? mix(0.07, 0.04, reach) : 0.07, p.dt);
+      const contact = Math.max(reach[i], i === grabHand ? p.grabAmount * ride : 0);
+      const smoothed = this.hands[i].update(t, mix(0.07, 0.04, reach[i]), p.dt);
       // A hand that must touch something (board in a grab, snow in a carve) may stretch the
       // forearm a little – invisible on this blocky rider, but the hand really gets there.
       let lower = RIG.foreArm + RIG.hand;
@@ -305,12 +327,13 @@ export class PrimitiveRider implements RiderVisual {
 
     // Hand in the snow? (for the spray)
     this.hand.touching = false;
-    if (dragHand >= 0 && reach > 0.6) {
-      const hp = this.wrist[dragHand];
-      if (this.snowN.dot(hp) - snowD < 0.09) {
+    for (const i of [0, 1]) {
+      const hp = this.wrist[i];
+      if (reach[i] > 0.6 && this.snowN.dot(hp) - snowD < 0.09) {
         this.object.updateMatrixWorld(true);
         this.hand.world.copy(hp).applyMatrix4(this.rig.matrixWorld);
         this.hand.touching = true;
+        this.hand.index = i;
       }
     }
   }

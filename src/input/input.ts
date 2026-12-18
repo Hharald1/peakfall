@@ -1,6 +1,9 @@
 // Touch + keyboard → abstract actions.
-// Left half: floating steer stick (where you put the thumb is the center).
+// Left half: floating steer stick (where you put the thumb is the center);
+// pull it back (down the screen) to brake.
 // Right half: hold = tuck/charge, release = ollie.
+
+import { tuning } from '../config/tuning';
 
 export interface InputState {
   steer: number;
@@ -39,8 +42,8 @@ export class Input {
   onTap: (() => void) | null = null;
   onThreeFingerTap: (() => void) | null = null;
   onKey: ((code: string) => void) | null = null;
-  /** Visual feedback for the steer stick (origin x, current x) or null when released. */
-  onStick: ((origin: number, y: number, current: number) => void) | null = null;
+  /** Visual feedback for the steer stick: its center and the thumb (originX < 0 when released). */
+  onStick: ((originX: number, originY: number, x: number, y: number) => void) | null = null;
 
   constructor(private readonly el: HTMLElement) {
     el.addEventListener('pointerdown', this.down, { passive: false });
@@ -63,7 +66,7 @@ export class Input {
       this.steerOrigin = e.clientX;
       this.steerOriginY = e.clientY;
       this.steerPos = { x: e.clientX, y: e.clientY };
-      this.onStick?.(e.clientX, e.clientY, e.clientX);
+      this.onStick?.(e.clientX, e.clientY, e.clientX, e.clientY);
     } else if (!leftSide) {
       this.holdIds.add(e.pointerId);
       this.holdStart.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
@@ -100,7 +103,7 @@ export class Input {
       dx = Math.sign(dx) * STEER_RANGE_PX;
     }
     this.steer = dx / STEER_RANGE_PX;
-    this.onStick?.(this.steerOrigin, e.clientY, e.clientX);
+    this.onStick?.(this.steerOrigin, this.steerOriginY, e.clientX, e.clientY);
   };
 
   private up = (e: PointerEvent) => {
@@ -108,7 +111,7 @@ export class Input {
       this.steerId = null;
       this.steer = 0;
       this.pitch = 0;
-      this.onStick?.(-1, 0, -1);
+      this.onStick?.(-1, 0, 0, 0);
     }
     const start = this.holdStart.get(e.pointerId);
     if (start) {
@@ -207,7 +210,7 @@ export class Input {
     return d.dy < 0 ? 'nose' : 'tail';
   }
 
-  read(): { steer: number; pitch: number; hold: boolean } {
+  read(): { steer: number; pitch: number; hold: boolean; brake: number } {
     let steer = this.steer;
     if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) steer -= 1;
     if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) steer += 1;
@@ -216,7 +219,10 @@ export class Input {
     if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) pitch -= 1;
     const hold = this.holdIds.size > 0 || this.keys.has('Space') || this.keys.has('ArrowDown') || this.keys.has('KeyS');
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
-    return { steer: clamp(steer), pitch: clamp(pitch), hold };
+    // Brake: the left thumb pulled back past the dead zone (or B on the keyboard).
+    const dz = tuning.brake.deadZone;
+    const brake = this.keys.has('KeyB') ? 1 : Math.max(0, Math.min(1, (-this.pitch - dz) / (1 - dz)));
+    return { steer: clamp(steer), pitch: clamp(pitch), hold, brake };
   }
 
   /** Swipes and gestures since the last call. */

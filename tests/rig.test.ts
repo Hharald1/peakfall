@@ -85,6 +85,7 @@ function pose(over: Partial<RiderPose> = {}): RiderPose {
     squash: 0,
     tuck: 0,
     carve: 0,
+    brake: 0,
     bank: 0,
     steer: 0,
     air: 0,
@@ -140,13 +141,30 @@ describe('rider rig', () => {
     }
   });
 
-  it('deep carve: the trailing hand drags in the snow on both edges, regular and switch', () => {
+  it('deep carve: the inside hand drags in the snow on both edges, regular and switch', () => {
     for (const switchStance of [false, true]) {
       const sw = switchStance ? -1 : 1;
       for (const toe of [1, -1]) {
-        const r = settle({ carve: 1, crouch: 0.5, bank: toe * sw * 52 * DEG, steer: toe * sw, switchStance });
-        expect(r.hand.touching, `switch=${switchStance} toe=${toe}`).toBe(true);
+        const bank = toe * sw * 52 * DEG; // + = turning right
+        const r = settle({ carve: 1, crouch: 0.5, bank, steer: toe * sw, switchStance });
+        const label = `switch=${switchStance} toe=${toe}`;
+        expect(r.hand.touching, label).toBe(true);
+        // Turn left → left hand (0), turn right → right hand (1), whatever the stance.
+        expect(r.hand.index, label).toBe(bank > 0 ? 1 : 0);
       }
+    }
+  });
+
+  it('braking: low on the edge, feet in the boots, arms out in front (hands off the snow)', () => {
+    for (const side of [1, -1]) {
+      const r = settle({ brake: 1, carve: 0.4, crouch: 0.55, bank: side * 30 * DEG });
+      const j = r.joints;
+      for (const i of [0, 1]) {
+        expect(j.foot[i].distanceTo(j.ankle[i])).toBeLessThan(1e-3);
+        // Hands well away from the hips, out for balance.
+        expect(j.wrist[i].distanceTo(j.hip[i])).toBeGreaterThan(0.3);
+      }
+      expect(r.hand.touching).toBe(false);
     }
   });
 

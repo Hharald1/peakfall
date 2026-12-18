@@ -10,6 +10,8 @@ import { scanProximity, type ProximityResult } from './proximity';
 import { AirTricks, GRAB_BY_DIR, type GrabDir } from '../tricks/airTricks';
 import type { AirTrick } from '../tricks/naming';
 import { Grind, findMount, railHeading, type GrindMount } from './grind';
+import { Edge } from './edge';
+import { smoothstep } from '../core/spring';
 
 export type RiderMode = 'riding' | 'air' | 'grinding' | 'wingsuit' | 'crashed';
 
@@ -25,6 +27,7 @@ export interface RiderInput {
   flip?: number; // +1 front / −1 back: swipe up/down in the air
   grabDir?: GrabDir; // direction of the held right thumb (picks the grab)
   press?: 'nose' | 'tail' | null; // right thumb held and dragged up/down on the snow
+  brake?: number; // 0..1 left stick pulled back: swing the board across and skid ("kasa")
 }
 
 /** A finished air phase that went well (landed on snow or onto a rail). */
@@ -46,14 +49,14 @@ export type RiderEvent =
   | { type: 'flare' }
   | { type: 'roll'; dir: number }
   | { type: 'respawn' }
-  | { type: 'charge'; level: number } // carve held long enough for the next boost level
-  | { type: 'boost'; level: number }; // carve released: speed kick
+  | { type: 'rebound'; strength: number }; // edge change after a deep, clean carve: the board springs back
 
 const UP = new Vector3(0, 1, 0);
 const tmpN = new Vector3();
 const tmpF = new Vector3();
 const tmpS = new Vector3();
 const tmpV = new Vector3();
+const DEG = Math.PI / 180;
 
 export type CrashReason = 'impact' | 'angle' | 'obstacle' | 'bail' | 'stall' | 'grab' | 'flip' | 'rail';
 
@@ -70,12 +73,11 @@ export class Rider {
   steer = 0; // smoothed steer
   tuck = false;
   charge = 0;
-  carve = 0; // sideways slip removed this step (m/s²) – drives spray and scrape
-  carveCharge = 0; // s the current carve has been held (drift-style boost)
-  private carveSide = 0; // −1 / +1 side of the held carve, 0 = none
-  boostTimer = 0; // s of boost push left
-  private boostAccel = 0;
-  carving = false; // stick pulled far enough (and the board far enough across) for a real carve
+  readonly edge = new Edge(); // carve, skid and rebound (see edge.ts)
+  carving = false; // a deep, clean carve: stick in the carve zone and the edge holding
+  brake = 0; // 0..1 how hard he's skidding to slow down
+  brakeSide = 0; // −1 / +1 which way the board swung across to brake
+  private turnVel = 0; // rad/s the board is turning: eased, so a turn never starts or stops in one frame
   /** Visual-only corrections (snapping onto a rail, lining up after a landing): the renderer eases these in. */
   snapYaw = 0;
   readonly snapPos = new Vector3();
@@ -126,9 +128,9 @@ export class Rider {
     this.alongSlope(speed);
     this.mode = 'riding';
     this.charge = 0;
-    this.carveCharge = 0;
-    this.carveSide = 0;
-    this.boostTimer = 0;
+    this.edge.reset();
+    this.carving = false;
+    this.brake = this.brakeSide = this.turnVel = 0;
     this.crashTimer = 0;
     this.airTime = 0;
     this.distance = 0;
@@ -142,6 +144,11 @@ export class Rider {
 
   get speed(): number {
     return this.vel.length();
+  }
+
+  /** m/s² the edge pushes sideways – how hard he's carving or skidding (spray, sound). */
+  get carve(): number {
+    return this.edge.load;
   }
 
   /** Point the velocity along the snow (tangent plane) so a spawn doesn't launch off the slope. */
@@ -198,48 +205,27 @@ export class Rider {
     const surf = physicsSurface(this.surface);
     const speed = this.vel.length();
 
-    // Steering: the thumb sets a carve angle relative to the course direction,
-    // capped at maxCarveDeg, so you can never turn across or back up the hill.
-    // Progressive: a small drag is a gentle turn, only a big drag turns hard (and carves).
-    // The board eases toward the angle (fast at first, softly at the end) – no jerks.
-    // Let go and the board swings back down the line. Turn rate drops a little at speed.
-    const speedT = Math.min(1, speed / 25);
-    const rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * speedT);
-    const target = this.courseHeading() + carveAngle(this.steer);
-    const diff = wrapAngle(target - this.heading);
-    this.heading += Math.sign(diff) * Math.min(Math.abs(diff) * r.steerEase, rate) * dt;
-
-    // Nearly stopped: the board swings toward the fall line so you never get stuck.
-    if (speed < r.minSpeedForGrip) {
-      const fall = Math.atan2(n.x, -n.z);
-      const diff = wrapAngle(fall - this.heading);
-      this.heading += diff * Math.min(1, 2.5 * (1 - speed / r.minSpeedForGrip) * dt);
-    }
-
-    this.stepCarveBoost(dt, speed);
+    this.steerBoard(dt, input, speed, n);
 
     // Gravity, then the snow pushes back (remove the into-surface component).
     this.vel.y -= g * dt;
     const vn = this.vel.dot(n);
     if (vn < 0) this.vel.addScaledVector(n, -vn);
 
-    // Carving: sideways slip is removed by edge grip, most of it turns into forward speed.
+    // The edge: carves (turns the motion along the board, no speed lost) as hard as it can
+    // hold, and skids (scrapes speed away) beyond that. See edge.ts.
     const f = this.forward(tmpF);
     f.addScaledVector(n, -f.dot(n)).normalize();
-    const side = tmpS.crossVectors(n, f).normalize();
-    let along = this.vel.dot(f);
-    const sideV = this.vel.dot(side);
-    const normalV = this.vel.dot(n);
-    const newSide = sideV * Math.exp(-r.grip[surf] * dt);
-    const removed = Math.abs(sideV) - Math.abs(newSide);
-    // Grip rotates the velocity toward the board instead of creating speed:
-    // keep the planar speed, minus a loss for the share that doesn't carve cleanly.
-    const planar = Math.hypot(along, sideV);
-    const loss = planar > 1e-3 ? (removed / planar) * (1 - r.carveEfficiency) : 0;
-    const kept = planar * (1 - loss);
-    along = Math.sign(along || 1) * Math.sqrt(Math.max(0, kept * kept - newSide * newSide));
-    this.carve = removed / dt;
-    this.vel.copy(f).multiplyScalar(along).addScaledVector(side, newSide).addScaledVector(n, normalV);
+    const across = tmpS.crossVectors(n, f).normalize();
+    const B = tuning.brake;
+    this.edge.grip(this.vel, f, across, n, surf, this.brake > 0 ? B.light + (B.hard - B.light) * this.brake : 1, dt);
+    const deep = Math.abs(this.steer) >= r.carveThreshold;
+    const rebound = this.edge.flexStep(this.steer, deep, speed, this.brake > 0, dt);
+    this.carving = deep && this.edge.carving && speed >= tuning.carving.reboundMinSpeed && this.brake === 0;
+    if (rebound > 0) {
+      this.squash = Math.min(this.squash, -0.45 * rebound); // legs stretch as the board springs back
+      this.events.push({ type: 'rebound', strength: rebound });
+    }
 
     // Friction and air drag.
     this.tuck = input.hold;
@@ -250,12 +236,9 @@ export class Rider {
       this.vel.multiplyScalar(Math.max(0, v - decel * dt) / v);
     }
 
-    // Carve boost push along the board.
-    if (this.boostTimer > 0) {
-      const push = Math.min(dt, this.boostTimer);
-      this.vel.addScaledVector(f, this.boostAccel * push);
-      this.boostTimer -= dt;
-    }
+    // Rebound: the board springs back and pushes him into the next turn.
+    const push = this.edge.push(dt);
+    if (push > 0) this.vel.addScaledVector(f, push * Math.sign(this.vel.dot(f) || 1));
 
     // Nose/tail press: hold the right thumb and drag it up/down.
     this.press = input.hold && input.press && speed > 4 ? input.press : null;
@@ -531,46 +514,77 @@ export class Rider {
     this.snapPos.add(before).sub(this.pos);
   }
 
-  /** Current carve-boost level (0 = not charged yet). */
-  get carveLevel(): number {
-    return tuning.boost.levelTimes.filter((t) => this.carveCharge >= t).length;
+  /**
+   * The heading (measured like `heading`) the board would have pointing exactly along the
+   * way he's moving. On a slope that isn't the compass direction of the velocity: the
+   * board's heading is turned onto the tilted snow first.
+   */
+  private travelHeading(n: Vector3): number {
+    const k = n.y > 0.2 ? this.vel.y / n.y : 0;
+    const x = this.vel.x - n.x * k;
+    const z = this.vel.z - n.z * k;
+    return this.heading + wrapAngle(Math.atan2(x, -z) - this.heading);
   }
 
   /**
-   * Drift-style boost: hold a deep carve to charge (levels at levelTimes),
-   * then switch edge or straighten out to cash it in as a short speed kick.
+   * Board heading. Steering: the thumb sets a carve angle relative to the course direction,
+   * capped at maxCarveDeg, so you can never turn across or back up the hill. Progressive:
+   * a small drag is a gentle turn, only a big drag turns hard (and carves). The board eases
+   * toward the angle (fast at first, softly at the end) – no jerks. Let go and it swings
+   * back down the line. Turn rate drops a little at speed.
+   * Braking: the board swings across the way he's moving instead, and skids (see edge.ts).
    */
-  private stepCarveBoost(dt: number, speed: number): void {
-    const B = tuning.boost;
-    const angle = wrapAngle(this.heading - this.courseHeading());
-    this.carving =
-      Math.abs(this.steer) >= tuning.riding.carveThreshold &&
-      Math.abs(angle) >= (B.minCarveDeg * Math.PI) / 180 &&
-      Math.sign(angle) === Math.sign(this.steer) &&
-      speed >= B.minSpeed;
-    const side = this.carving ? Math.sign(angle) : 0;
-    if (side !== 0 && side === this.carveSide) {
-      const before = this.carveLevel;
-      this.carveCharge += dt;
-      const after = this.carveLevel;
-      if (after > before) this.events.push({ type: 'charge', level: after });
-      return;
+  private steerBoard(dt: number, input: RiderInput, speed: number, n: Vector3): void {
+    const r = tuning.riding;
+    const B = tuning.brake;
+    this.brake = Math.max(0, Math.min(1, input.brake ?? 0));
+    // Which way to swing across: the side the stick leans to, else onto the heel edge.
+    if (this.brake === 0) this.brakeSide = 0;
+    else if (this.brakeSide === 0) this.brakeSide = Math.abs(input.steer) > 0.25 ? Math.sign(input.steer) : this.switchStance ? 1 : -1;
+
+    const travel = this.travelHeading(n);
+    let target: number;
+    let rate: number;
+    if (this.brake > 0) {
+      // Nearly stopped: the board stays where it is.
+      const across = B.angleDeg * DEG * smoothstep(0, 0.35, this.brake);
+      target = speed > 1.5 ? travel + this.brakeSide * across : this.heading;
+      rate = B.turnRate;
+    } else {
+      target = this.courseHeading() + carveAngle(this.steer);
+      rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * Math.min(1, speed / 25));
     }
-    const level = this.carveLevel;
-    if (this.carveSide !== 0 && level > 0) {
-      this.boostTimer = B.time;
-      this.boostAccel = B.speeds[level - 1] / B.time;
-      this.events.push({ type: 'boost', level });
+    const diff = wrapAngle(target - this.heading);
+    const want = Math.sign(diff) * Math.min(Math.abs(diff) * r.steerEase, rate);
+    const accel = r.turnAccel * dt;
+    this.turnVel += Math.max(-accel, Math.min(accel, want - this.turnVel));
+    let turn = this.turnVel * dt;
+    if (this.brake === 0 && speed > 4) {
+      // A carving board goes where it points: it can lead its path by only a little (the
+      // slip of a hard carve), so how fast it turns at speed is set by what the edge holds.
+      // (Never yanked back: after a brake it just can't swing further out.)
+      const lead = wrapAngle(this.heading - travel);
+      const maxLead = Math.max(tuning.carving.slipDeg * DEG, Math.abs(lead));
+      if (Math.abs(lead + turn) > maxLead) {
+        turn = Math.sign(lead + turn) * maxLead - lead;
+        this.turnVel = turn / dt;
+      }
     }
-    this.carveSide = side;
-    this.carveCharge = 0;
+    this.heading += turn;
+
+    // Nearly stopped (and not braking): the board swings toward the fall line so you never get stuck.
+    if (speed < r.minSpeedForGrip && this.brake === 0) {
+      const fall = Math.atan2(n.x, -n.z);
+      const d = wrapAngle(fall - this.heading);
+      this.heading += d * Math.min(1, 2.5 * (1 - speed / r.minSpeedForGrip) * dt);
+    }
   }
 
   private takeOff(): void {
-    // Leaving the snow drops an uncashed carve charge.
-    this.carveCharge = 0;
-    this.carveSide = 0;
+    // Leaving the snow lets the board's bend go.
+    this.edge.reset();
     this.carving = false;
+    this.brake = this.brakeSide = this.turnVel = 0;
     this.mode = 'air';
     this.airTime = 0;
     this.air.start(this.switchStance);
@@ -622,6 +636,8 @@ export class Rider {
     this.alongSlope(tuning.riding.respawnSpeed);
     this.mode = 'riding';
     this.steer = 0;
+    this.edge.reset();
+    this.brake = this.brakeSide = this.turnVel = 0;
     this.events.push({ type: 'respawn' });
   }
 
