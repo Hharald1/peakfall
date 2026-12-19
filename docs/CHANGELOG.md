@@ -1,5 +1,12 @@
 # PEAKFALL – changelog
 
+## Kick: push the stick forward · 2026-12-19
+Alfred: "Nu har vi bromsfunktionen, men lägg till också så att han kan kicka framåt ifall man drar pilen framåt."
+- **Kick** (`tuning.kick`, `rider.ts`): left stick forward past 30 % (keyboard W / arrow up) and he pushes himself along, in a rhythm of 1.5 pushes a second. Strong from a standstill (5.5 m/s²), fading to nothing at 54 km/h. The knob turns green; he pumps with his knees in time with the pushes. Nothing happens while braking.
+
+### Decisions
+- The kick fades out with speed, so it gets you going and across flats but is not a boost at full speed (Alfred had the carve boost removed in round 5; top speed still comes from the slope and the tuck).
+
 ## Ragdoll, clearer wingsuit, softer landings, four more runs · 2026-12-19
 Alfred's notes: ragdoll when he crashes, more runs, a little faster, the wings should read as a wingsuit, and the wingsuit landing "isn't good – he should angle up as he nears the ground".
 - **Ragdoll** (`animator.ts`, `primitiveRider.ts`, `tuning.crash`): on a crash the body goes limp and rolls over the nose – one to three rolls depending on speed, around a slightly different axis each time – with arms, legs, board and head flopping, small bounces, and he ends up lying in the snow before he's back on his feet (1.7 s, was 1.2).

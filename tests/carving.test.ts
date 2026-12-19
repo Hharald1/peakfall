@@ -166,3 +166,20 @@ describe('brake: pull the stick back and he skids', () => {
     expect(run.rider.speed).toBeGreaterThan(5); // off again down the hill
   });
 });
+
+describe('kick: push the stick forward and he pushes himself along', () => {
+  it('gets going fast from slow, but is no boost at full speed', () => {
+    const slow = (kick: number) => ride(4, 2, 180, () => ({ kick })).rider.speed;
+    expect(slow(1)).toBeGreaterThan(slow(0) + 4);
+    expect(slow(0.5)).toBeGreaterThan(slow(0) + 1.5);
+    expect(slow(0.5)).toBeLessThan(slow(1));
+    const fast = (kick: number) => ride(21, 22, 180, () => ({ kick })).rider.speed;
+    expect(fast(1)).toBeCloseTo(fast(0), 5);
+  });
+
+  it('does nothing while braking', () => {
+    const both = ride(12, 15, 120, () => ({ brake: 1, kick: 1 }));
+    const brake = ride(12, 15, 120, () => ({ brake: 1 }));
+    expect(both.rider.speed).toBeCloseTo(brake.rider.speed, 5);
+  });
+});

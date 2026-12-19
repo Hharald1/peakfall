@@ -123,6 +123,12 @@ describe('rider animation flows', () => {
     expect(m.touchingFrames).toBeLessThan(60 * 5); // no hand dragging through the brake
   });
 
+  it('kicking: he pumps smoothly while pushing, and settles when the stick lets go', () => {
+    const m = watch(6, 60 * 5, (i) => ({ kick: i >= 40 && i < 200 ? 1 : 0 }));
+    show('kick', m);
+    expect(m.maxPointJerk).toBeLessThan(0.06);
+  });
+
   it('a 180 lands switch without the body snapping around', () => {
     let popAt = -1;
     const m = watch(4, 220, (i, r) => {

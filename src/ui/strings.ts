@@ -29,7 +29,7 @@ export const strings = {
   newGear: 'New gear:',
   xp: 'XP',
   hintTouch: 'Left thumb: steer (far over = carve), pull back = brake · Right thumb: hold + release = jump · In the air: swipe = spin/flip, hold = grab · Off a cliff: WINGS!',
-  hintKeys: 'A/D steer · B brake · Space jump (hold in air = grab) · J/L spin · I/K flip or press · E wings · R restart',
+  hintKeys: 'A/D steer · W kick · B brake · Space jump (hold in air = grab) · J/L spin · I/K flip or press · E wings · R restart',
   rotate: 'Turn your phone sideways',
   paused: 'PAUSED',
   kmh: 'km/h',

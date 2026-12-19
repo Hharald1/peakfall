@@ -210,7 +210,7 @@ export class Input {
     return d.dy < 0 ? 'nose' : 'tail';
   }
 
-  read(): { steer: number; pitch: number; hold: boolean; brake: number } {
+  read(): { steer: number; pitch: number; hold: boolean; brake: number; kick: number } {
     let steer = this.steer;
     if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) steer -= 1;
     if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) steer += 1;
@@ -222,7 +222,10 @@ export class Input {
     // Brake: the left thumb pulled back past the dead zone (or B on the keyboard).
     const dz = tuning.brake.deadZone;
     const brake = this.keys.has('KeyB') ? 1 : Math.max(0, Math.min(1, (-this.pitch - dz) / (1 - dz)));
-    return { steer: clamp(steer), pitch: clamp(pitch), hold, brake };
+    // Kick: the left thumb pushed forward (or W / arrow up).
+    const kz = tuning.kick.deadZone;
+    const kick = brake > 0 ? 0 : Math.max(0, Math.min(1, (clamp(pitch) - kz) / (1 - kz)));
+    return { steer: clamp(steer), pitch: clamp(pitch), hold, brake, kick };
   }
 
   /** Swipes and gestures since the last call. */

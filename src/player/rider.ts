@@ -28,6 +28,7 @@ export interface RiderInput {
   grabDir?: GrabDir; // direction of the held right thumb (picks the grab)
   press?: 'nose' | 'tail' | null; // right thumb held and dragged up/down on the snow
   brake?: number; // 0..1 left stick pulled back: swing the board across and skid ("kasa")
+  kick?: number; // 0..1 left stick pushed forward: pump and push for speed
 }
 
 /** A finished air phase that went well (landed on snow or onto a rail). */
@@ -77,6 +78,8 @@ export class Rider {
   carving = false; // a deep, clean carve: stick in the carve zone and the edge holding
   brake = 0; // 0..1 how hard he's skidding to slow down
   brakeSide = 0; // −1 / +1 which way the board swung across to brake
+  kick = 0; // 0..1 how hard he's pushing himself along
+  kickPhase = 0; // turns: one per push (the body pumps in time with it)
   private turnVel = 0; // rad/s the board is turning: eased, so a turn never starts or stops in one frame
   /** Visual-only corrections (snapping onto a rail, lining up after a landing): the renderer eases these in. */
   snapYaw = 0;
@@ -131,7 +134,7 @@ export class Rider {
     this.charge = 0;
     this.edge.reset();
     this.carving = false;
-    this.brake = this.brakeSide = this.turnVel = 0;
+    this.brake = this.brakeSide = this.turnVel = this.kick = 0;
     this.crashTimer = 0;
     this.airTime = 0;
     this.distance = 0;
@@ -244,6 +247,19 @@ export class Rider {
       tmpV.set(Math.sin(ch), 0, -Math.cos(ch));
       tmpV.addScaledVector(n, -tmpV.dot(n)).normalize();
       this.vel.addScaledVector(tmpV, r.skateAccel * (1 - v / r.skateBelow) * dt);
+    }
+
+    // Kick: stick forward and he pushes himself along – strong from a standstill, fading
+    // out with speed, so it gets you going and across flats but is no boost at full speed.
+    const K = tuning.kick;
+    this.kick = this.brake === 0 ? Math.max(0, Math.min(1, input.kick ?? 0)) : 0;
+    if (this.kick > 0 && v < K.maxSpeed) {
+      this.kickPhase += K.rhythm * dt;
+      const pulse = 1 + 0.8 * Math.sin(this.kickPhase * 2 * Math.PI);
+      this.vel.addScaledVector(f, K.accel * this.kick * pulse * (1 - v / K.maxSpeed) * Math.sign(this.vel.dot(f) || 1) * dt);
+    } else {
+      this.kick = 0;
+      this.kickPhase = 0;
     }
 
     // Rebound: the board springs back and pushes him into the next turn.
@@ -610,7 +626,7 @@ export class Rider {
     // Leaving the snow lets the board's bend go.
     this.edge.reset();
     this.carving = false;
-    this.brake = this.brakeSide = this.turnVel = 0;
+    this.brake = this.brakeSide = this.turnVel = this.kick = 0;
     this.mode = 'air';
     this.airTime = 0;
     this.air.start(this.switchStance);
@@ -663,7 +679,7 @@ export class Rider {
     this.mode = 'riding';
     this.steer = 0;
     this.edge.reset();
-    this.brake = this.brakeSide = this.turnVel = 0;
+    this.brake = this.brakeSide = this.turnVel = this.kick = 0;
     this.events.push({ type: 'respawn' });
   }
 

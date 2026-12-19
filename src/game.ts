@@ -394,6 +394,7 @@ export class Game {
         steer: r.steer,
         pitch: r.pitch,
         brake: r.brake,
+        kick: r.kick,
         hold: r.hold,
         released: this.input.consumeRelease(),
         deploy: g.spread,

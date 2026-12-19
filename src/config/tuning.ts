@@ -76,6 +76,13 @@ export const tuning = {
     hard: 1.4, // edge pressure with the stick all the way back
     leanDeg: 30, // lean into the hill at full brake (visual)
   },
+  kick: {
+    // Push the left stick forward: he pumps and pushes himself along (the opposite of the brake).
+    deadZone: 0.3, // how far forward (0..1) before he starts pushing
+    accel: 5.5, // m/s² at a standstill with the stick all the way forward
+    maxSpeed: 15, // m/s (54 km/h): the push fades out to nothing at this speed
+    rhythm: 1.5, // pushes per second
+  },
   landing: {
     maxAngleDeg: 35, // board vs velocity (switch allowed)
     maxImpact: { groomed: 15, powder: 20, ice: 12 }, // m/s into the slope
