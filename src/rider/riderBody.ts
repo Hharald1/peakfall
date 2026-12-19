@@ -24,7 +24,7 @@ const COLORS = {
   pompom: SWATCH.yellow,
   goggleFrame: SWATCH.cream,
   lens: SWATCH.orange,
-  lensShine: mixHex(SWATCH.yellow, SWATCH.cream, 0.25),
+  lensShine: mixHex(SWATCH.orange, SWATCH.yellow, 0.7),
   strap: SWATCH.navy,
   skin: SWATCH.skin,
   mouth: mixHex(SWATCH.red, SWATCH.hair, 0.4),
@@ -90,21 +90,21 @@ function bootAndBinding(): Geo[] {
   const top = BOARD.thick;
   const tilt = (g: Geo, a: number) => g.rotateZ(a);
   const strap = (x: number, y: number, len: number, lean: number): Geo[] => [
-    part(tilt(box(len, 0.022, 0.196), lean), COLORS.trim, x, y, 0),
-    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, 0.094),
-    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, -0.094),
+    part(tilt(box(len, 0.022, 0.21), lean), COLORS.trim, x, y, 0),
+    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, 0.101),
+    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, -0.101),
   ];
   return [
     // Binding: base plate, highback behind the heel, two straps.
     part(box(0.275, 0.022, 0.2), COLORS.binding, 0, top + 0.011, 0),
     part(tilt(box(0.028, 0.2, 0.15), -0.14), COLORS.binding, -0.158, top + 0.125, 0),
     part(tilt(box(0.03, 0.05, 0.19), -0.14), COLORS.binding, -0.15, top + 0.05, 0),
-    ...strap(0.0, top + 0.158, 0.06, -0.55),
-    ...strap(0.105, top + 0.118, 0.05, -0.3),
+    ...strap(0.0, top + 0.168, 0.06, -0.55),
+    ...strap(0.105, top + 0.128, 0.05, -0.3),
     // Boot: pale sole, rounded toe, heel block, a shaft leaning forward, strap round the cuff.
-    part(box(0.3, 0.03, 0.128), COLORS.sole, 0.0, top + 0.037, 0),
-    part(ball(0.07, 1.3, 0.78, 0.9), COLORS.boots, 0.07, top + 0.098, 0),
-    part(box(0.17, 0.1, 0.126), COLORS.boots, -0.045, top + 0.1, 0),
+    part(box(0.31, 0.034, 0.142), COLORS.sole, 0.0, top + 0.039, 0),
+    part(ball(0.078, 1.25, 0.8, 0.9), COLORS.boots, 0.07, top + 0.106, 0),
+    part(box(0.17, 0.11, 0.14), COLORS.boots, -0.045, top + 0.108, 0),
     part(tilt(new THREE.CylinderGeometry(0.07, 0.078, 0.17, 8), -0.22), COLORS.boots, -0.02, top + 0.2, 0),
     part(tilt(new THREE.CylinderGeometry(0.076, 0.079, 0.032, 8, 1, true), -0.22), COLORS.trim, -0.012, top + 0.236, 0),
     part(tilt(new THREE.CylinderGeometry(0.073, 0.074, 0.03, 8), -0.22), COLORS.bootCuff, 0.0, top + 0.285, 0),
@@ -114,11 +114,11 @@ function bootAndBinding(): Geo[] {
 /** Baggy cargo-pant thigh; the pocket with its orange flap sits on the outside (`side`: −1 / +1). */
 function thighParts(side: number): Geo[] {
   const a = 0.5; // pocket turned a little toward the front
-  const r = 0.118;
+  const r = 0.122;
   const on = (g: Geo, color: number, y: number, out: number, along = 0) =>
     part(g, color, (r + out) * Math.sin(a) + along * Math.cos(a), y, side * ((r + out) * Math.cos(a) - along * Math.sin(a)), side * a);
   return [
-    ...limb(0.13, 0.126, RIG.thigh, COLORS.pants),
+    ...limb(0.134, 0.13, RIG.thigh, COLORS.pants),
     on(box(0.13, 0.15, 0.034), COLORS.pocket, -0.235, 0),
     on(box(0.138, 0.04, 0.04), COLORS.trim, -0.15, 0.003),
     on(box(0.022, 0.11, 0.04), COLORS.trim, -0.225, 0.001, 0.058), // trim down the front edge
@@ -128,8 +128,8 @@ function thighParts(side: number): Geo[] {
 /** Pant leg from the knee down: wide, then gathered over the boot. */
 function shinParts(): Geo[] {
   return [
-    part(ball(0.126), COLORS.pants),
-    part(lathe([[0.1, -0.34], [0.146, -0.28], [0.142, -0.14], [0.126, 0]], 8), COLORS.pants),
+    part(ball(0.13), COLORS.pants),
+    part(lathe([[0.106, -0.345], [0.158, -0.29], [0.15, -0.15], [0.13, 0]], 8), COLORS.pants),
   ];
 }
 
@@ -140,7 +140,7 @@ function headParts(): Geo[] {
   const onHead = (g: Geo, color: number, lean = 0) => part(g.rotateZ(lean), color, cx, cy, 0);
   // A patch of a ring round the head between two angles (0 = straight ahead, + toward +Z).
   const patch = (profile: [number, number][], from: number, to: number, color: number, segs: number) =>
-    onHead(lathe(profile, segs, 1, 1, (to - from) / 2).rotateY(-(from + to) / 2).translate(0, 0.006, 0), color);
+    onHead(lathe(profile, segs, 1, 1, (to - from) / 2).rotateY(-(from + to) / 2).translate(0, -0.008, 0), color);
   // Goggles: tall at the sides, cut away over the nose. `r` = how far out, `drop` = how far down the sides reach.
   const goggles = (r: number, lip: number, top: number, drop: number, bridge: number, wide: number, color: number): Geo[] => {
     const ring = (bottom: number): [number, number][] => [[r - lip, bottom - 0.012], [r, bottom], [r, top], [r - lip * 0.7, top + 0.012]];
@@ -159,13 +159,13 @@ function headParts(): Geo[] {
   const hair = new THREE.SphereGeometry(0.148, 10, 3, Math.PI + 0.78, Math.PI * 2 - 1.56, Math.PI * 0.4, Math.PI * 0.36);
   return [
     // Neck gaiter: a thick roll under the chin, and the neck above it.
-    part(lathe([[0.08, -0.09], [0.118, -0.065], [0.124, -0.03], [0.112, -0.004], [0.075, 0.002]], 9), COLORS.trim),
+    part(lathe([[0.08, -0.1], [0.118, -0.075], [0.124, -0.04], [0.112, -0.016], [0.075, -0.01]], 9), COLORS.trim),
     part(new THREE.CylinderGeometry(0.062, 0.07, 0.12, 8, 1, true), COLORS.skin, 0.004, 0.01, 0), // neck
-    part(ball(0.135, 0.97, 1.1, 0.97), COLORS.skin, cx, cy, 0),
-    part(ball(0.024, 1.1, 1, 0.9), COLORS.skin, cx + 0.126, cy - 0.072, 0), // nose
-    part(box(0.012, 0.012, 0.05), COLORS.mouth, cx + 0.094, cy - 0.104, 0), // a small smile
-    part(box(0.012, 0.012, 0.022), COLORS.mouth, cx + 0.092, cy - 0.097, 0.034, -0.5),
-    part(box(0.012, 0.012, 0.022), COLORS.mouth, cx + 0.092, cy - 0.097, -0.034, 0.5),
+    part(ball(0.135, 0.97, 1.2, 0.97), COLORS.skin, cx, cy, 0),
+    part(ball(0.024, 1.1, 1, 0.9), COLORS.skin, cx + 0.124, cy - 0.084, 0), // nose
+    part(box(0.012, 0.012, 0.052), COLORS.mouth, cx + 0.094, cy - 0.118, 0), // a small smile
+    part(box(0.012, 0.012, 0.024), COLORS.mouth, cx + 0.093, cy - 0.111, 0.035, -0.5),
+    part(box(0.012, 0.012, 0.024), COLORS.mouth, cx + 0.093, cy - 0.111, -0.035, 0.5),
     onHead(hair, COLORS.hair),
     ...[1.0, 1.5, 2.1, 2.7].flatMap((a, i) => [tuft(a, -0.03 - 0.012 * i, 0.12, 0.75), tuft(-a, -0.03 - 0.012 * i, 0.12, 0.75)]),
     tuft(Math.PI, -0.07, 0.11, 0.9),
@@ -174,9 +174,9 @@ function headParts(): Geo[] {
     onHead(lathe([[0.159, 0.1], [0.16, 0.134]], 9), COLORS.stripe, tilt),
     onHead(lathe([[0.159, 0.132], [0.15, 0.166], [0.128, 0.202], [0.092, 0.228], [0.045, 0.242], [0, 0.245]], 9), COLORS.beanie, tilt),
     // Goggles: cream frame, big orange lens (lighter along the top), dark strap round the back.
-    ...goggles(0.167, 0.03, 0.05, -0.076, -0.036, 1.1, COLORS.goggleFrame),
-    ...goggles(0.172, 0.004, 0.01, -0.04, -0.012, 0.9, COLORS.lens),
-    ...goggles(0.172, 0.004, 0.026, 0.01, 0.01, 0.9, COLORS.lensShine),
+    ...goggles(0.167, 0.03, 0.052, -0.08, -0.04, 1.12, COLORS.goggleFrame),
+    ...goggles(0.172, 0.004, 0.0, -0.046, -0.016, 0.92, COLORS.lens),
+    ...goggles(0.172, 0.004, 0.022, 0.0, 0.0, 0.92, COLORS.lensShine),
     onHead(lathe([[0.166, -0.026], [0.172, -0.006], [0.166, 0.014]], 7, 1, 1, Math.PI - 1.0).rotateY(Math.PI), COLORS.strap),
   ];
 }
@@ -195,10 +195,10 @@ function torsoParts(): Geo[] {
     part(jacket(0.05, 0.006, 1, 8), COLORS.trim), // zip
     front(box(0.014, 0.135, 0.018), COLORS.trim, 0.74, 0.115, 0.243, 0.3), // pocket zips
     front(box(0.014, 0.135, 0.018), COLORS.trim, -0.74, 0.115, 0.243, -0.3),
-    part(lean(lathe(roll, 10, 0.98, 1.12), -0.6), COLORS.jacket, -0.035, 0.53, 0),
+    part(lean(lathe(roll, 10, 0.98, 1.26), -0.6), COLORS.jacket, -0.035, 0.53, 0),
     // The gaiter fills the collar and drapes onto the chest.
     part(lean(lathe([[0.1, -0.08], [0.165, -0.05], [0.172, 0.0], [0.135, 0.035]], 9, 0.95, 1.0), -0.5), COLORS.trim, -0.01, 0.535, 0),
-    part(ball(0.15, 0.8, 0.95, 1.3), COLORS.jacket, -0.185, 0.5, 0), // the hood, bunched on the back
+    part(ball(0.155, 0.8, 1.0, 1.4), COLORS.jacket, -0.185, 0.5, 0), // the hood, bunched on the back
     part(ball(0.052, 1, 0.9, 1.15), COLORS.trim, SCARF_ROOT.x + 0.02, SCARF_ROOT.y, 0), // scarf knot
   ];
 }
@@ -256,8 +256,8 @@ export function buildRiderBody(rig: THREE.Object3D): RiderBody {
       [
         ...limb(0.09, 0.08, RIG.foreArm, COLORS.jacket),
         band(0.084, 0.045, -RIG.foreArm + 0.035, COLORS.strap),
-        part(ball(0.09, 0.76, 1.1, 1.02), COLORS.mittens, 0, -RIG.foreArm - 0.04, 0),
-        part(ball(0.04, 1, 1.25, 1), COLORS.mittens, -0.066, -RIG.foreArm - 0.02, 0),
+        part(ball(0.096, 0.74, 1.12, 1.04), COLORS.mittens, 0, -RIG.foreArm - 0.042, 0),
+        part(ball(0.042, 1, 1.25, 1), COLORS.mittens, -0.07, -RIG.foreArm - 0.02, 0),
       ],
       rig,
       'foreArm',
