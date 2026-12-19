@@ -1,5 +1,20 @@
 # PEAKFALL – changelog
 
+## The rider from Alfred's model sheet · 2026-12-19
+Alfred sent three pictures – a model sheet (front, side, back, head close-ups, board, colour swatches) and two action shots – and asked for the rider and board to be rebuilt to match: still built in code, same skeleton and moves, with a scarf and pompom that move in the wind, good on an iPhone by day and by night.
+- **New look** (`src/rider/riderBody.ts`, helpers in `riderParts.ts`): faceted low-poly like the sheet. Slouchy beanie with a cream stripe and a big pompom, shaggy hair, cream-framed goggles with an orange lens and a cut-out for the nose, a face (nose, smile), neck gaiter, teal puffer jacket with hood, zip, pocket zips and cream sleeve stripes, dark cuffs and big mittens, baggy cargo pants with orange pocket flaps, chunky boots with a pale sole in bindings with orange straps. Every colour is one of the sheet's swatches (`SWATCH`).
+- **Board** (`src/rider/boardDeck.ts`): blunt twin-tip with sidecut and raised ends. The graphics are painted in code into one small texture – mountains with snow caps and diagonal stripes on top, a three-stripe zigzag on the base, orange edge.
+- **Scarf and pompom** (`src/rider/riderExtras.ts`): two scarf tails stream behind him and flutter with speed, hang down his back when he stands still, and whip round in spins and flips; the pompom leans back in the wind and bobs after pops and landings. Both are driven only by how his neck and head move through the world.
+- **Skeleton and animation untouched:** `RIG`, the IK and every pose in `primitiveRider.ts` are exactly as before (a test pins the skeleton numbers); only the meshes changed.
+- **Day and night:** the rider's materials carry a little light of their own (14 % of each colour), so the dark jacket and pants still read in shade and under the moon.
+- **Model sheet view:** open the game with `?sheet` (or `?sheet&night`) to see him from the front, side and back, close-ups, the board, and six poses from the game. `npm run sheet` saves it as pictures. Used to compare against Alfred's sheet until the two agreed.
+
+### Decisions
+- The sheet (teal jacket, the swatches) is the reference for clothes and colours; the two action pictures show the same rider in a yellow jacket and were used for the poses and the scarf. One line in `COLORS` swaps the jacket.
+- The shoulders are a little wider and squarer than on the sheet, and he stands in his riding stance: both come from the skeleton, which was to stay exactly as it was.
+- Boots are part of the board mesh (his feet never leave the bindings), so they add no draw calls.
+- Cost: the rider is ~4 500 triangles as before (3 more meshes: deck, pompom, scarf); a run stays around 100 draw calls. The deck texture is 256×512 and painted once at start-up (about 25 ms).
+- New tests (`tests/riderLook.test.ts`): swatch colours on the right parts, board outline and graphics, triangle budget, and that the scarf streams, flutters without jumping, survives a respawn, and the pompom stays on the beanie.
 ## M4 slice 1: runs and a level system · 2026-12-19
 Alfred: "kör på – skapa olika banor, vill ha ett level system."
 - **Five runs + Free Ride** (`src/world/levels.ts`): First Tracks (gentle morning, 900 m), Pine Ridge (winding forest), Golden Canyon (cliff after cliff at golden hour), Dusk Drop (steep, sunset into night), Moonlight Peak (long night run in snowfall). Each is a seed plus a small tuning patch on top of the base tuning, so every number is still in `tuning.ts`.

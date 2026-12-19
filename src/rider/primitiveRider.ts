@@ -1,4 +1,4 @@
-// Placeholder low-poly rider in Alfred's colors, animated procedurally.
+// The low-poly rider from Alfred's model sheet, animated procedurally.
 // Articulated rig: knees and elbows bend with two-bone IK, so he crouches, tucks,
 // grabs the board and drags a hand in the snow like a person.
 // Implements RiderVisual so a GLB rider can replace it later (M10).
@@ -11,6 +11,7 @@ import type { GrabName } from '../tricks/naming';
 import { Smooth, SmoothVec3, smoothstep } from '../core/spring';
 import { placeBone, SOFT_START, solveTwoBone } from './ik';
 import { buildRiderBody, RIG, type RiderBody } from './riderBody';
+import { RiderExtras } from './riderExtras';
 
 /** Everything the rig needs for one frame. The animator smooths these before they get here. */
 export interface RiderPose {
@@ -90,6 +91,7 @@ export class PrimitiveRider implements RiderVisual {
   readonly hand: HandContact = { touching: false, index: 0, world: new THREE.Vector3() };
   private readonly rig = new THREE.Group(); // stance, tumble and the wingsuit body turn
   private readonly body: RiderBody;
+  private readonly extras: RiderExtras; // scarf and pompom (secondary motion)
   private readonly hands = [new SmoothVec3(), new SmoothVec3()];
   private readonly flyQ = new THREE.Quaternion();
   private readonly flareQ = new THREE.Quaternion();
@@ -121,6 +123,7 @@ export class PrimitiveRider implements RiderVisual {
   constructor() {
     this.object.add(this.rig);
     this.body = buildRiderBody(this.rig);
+    this.extras = new RiderExtras(this.object, this.body);
     // Flying pose: head forward (−Z), chest (+X) facing down.
     const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
     this.flyQ.setFromRotationMatrix(m);
@@ -336,6 +339,9 @@ export class PrimitiveRider implements RiderVisual {
         this.hand.index = i;
       }
     }
+
+    // Scarf and pompom follow the finished pose.
+    this.extras.update(dt, p.time);
   }
 
   private readonly tmpV = new THREE.Vector3();
