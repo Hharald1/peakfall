@@ -6,7 +6,15 @@ import { chromium } from 'playwright';
 const out = process.argv[2] ?? '.smoke';
 mkdirSync(out, { recursive: true });
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4181', '--strictPort'], { stdio: 'ignore' });
-await new Promise((r) => setTimeout(r, 1500));
+for (let i = 0; i < 60; i++) {
+  // wait for the preview server
+  try {
+    if ((await fetch('http://localhost:4181/peakfall/')).ok) break;
+  } catch {
+    // not up yet
+  }
+  await new Promise((r) => setTimeout(r, 250));
+}
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let failed = false;
 for (const mode of ['', '&night']) {
