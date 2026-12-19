@@ -19,6 +19,8 @@ import { strings } from './ui/strings';
 import { Autopilot } from './debug/autopilot';
 import { DebugPanel } from './debug/debugPanel';
 import { FlightFx } from './fx/flightFx';
+import { SnowTrack } from './fx/snowTrack';
+import { Snowfall } from './fx/snowfall';
 import { Features } from './world/features';
 import { ScoreKeeper } from './tricks/scoreKeeper';
 import { fmt } from './ui/hud';
@@ -48,6 +50,10 @@ export class Game {
   private autopilot!: Autopilot;
   private flightFx!: FlightFx;
   private features!: Features;
+  private track!: SnowTrack;
+  private readonly snowfall = new Snowfall();
+  private readonly snowTint = new THREE.Color();
+  readonly tuning = tuning; // for the console and screenshot tools
   private score = new ScoreKeeper();
   private tricksLanded = 0;
   private rebounds = 0;
@@ -58,6 +64,7 @@ export class Game {
   private state: AppState = 'title';
   private paused = false;
   private time = 0;
+  private runTime = 0; // s since the run started (drives the time of day)
   private dpr: number;
   private readonly maxDpr: number;
   private fpsAcc = { frames: 0, time: 0 };
@@ -79,7 +86,7 @@ export class Game {
     container.appendChild(this.renderer.domElement);
 
     this.sky = new Sky(this.scene, tuning.world.viewDistance);
-    this.scene.add(this.visual.object, this.particles.points);
+    this.scene.add(this.visual.object, this.particles.points, this.snowfall.points);
     this.buildWorld();
 
     this.hud = new Hud(container);
@@ -132,6 +139,8 @@ export class Game {
     this.camRig = new CameraRig(this.terrain);
     this.autopilot = new Autopilot(this.terrain);
     this.features = new Features(this.terrain);
+    if (this.track) this.track.setTerrain(this.terrain);
+    else this.scene.add((this.track = new SnowTrack(this.terrain)).mesh);
     this.scene.add(this.features.group);
     if (this.hud) this.makeFlightFx();
     this.forceResize();
@@ -145,6 +154,12 @@ export class Game {
   private slowMo(scale: number, seconds: number): void {
     this.slowScale = scale;
     this.slowTimer = seconds;
+  }
+
+  /** Jump to a time of day (0..1) – for screenshots and the debug console. */
+  setTimeOfDay(t: number): void {
+    tuning.sky.startTime = t;
+    this.runTime = 0;
   }
 
   start(): void {
@@ -172,7 +187,9 @@ export class Game {
 
   private startRun(titleMode = false): void {
     this.score = new ScoreKeeper();
+    this.runTime = 0;
     this.rider.reset(-8, titleMode ? 10 : 8);
+    this.track.clear();
     this.animator.reset();
     this.streamer.update(this.rider.pos.x, this.rider.pos.z, Infinity);
     this.camRig.snap(this.rider.pos, this.rider.vel);
@@ -231,6 +248,7 @@ export class Game {
     this.handleScore();
     this.handleEvents();
     this.time += dt;
+    this.runTime += dt;
   }
 
   private handleScore(): void {
@@ -332,6 +350,14 @@ export class Game {
       this.side.multiplyScalar(Math.abs(slide) > 0.5 ? Math.sign(slide) : -Math.sign(r.steer || 1));
       this.particles.spray(renderPos, r.vel, this.side, amount, tuning.fx.sprayRate, realDt);
     }
+    // The board's line in the snow: a thin trench in a carve, a wide scrape in a skid.
+    if (r.mode === 'riding' && speed > 1.5) {
+      const skidW = Math.min(1.3, 1.5 * Math.abs(Math.sin(r.edge.slip)));
+      const depth = r.surface === 'powder' ? 0.55 : r.surface === 'ice' ? 0.15 : r.surface === 'rock' ? 0 : 0.34;
+      this.track.add(renderPos, r.vel.x, r.vel.z, (r.carving ? 0.16 : 0.26) + skidW, depth);
+    } else {
+      this.track.stop();
+    }
     // Hand dragging in the snow during a deep carve.
     if (r.mode === 'riding' && this.visual.hand.touching) {
       this.particles.spray(this.visual.hand.world, r.vel, this.side, 0.35 * Math.min(1, speed / 15), tuning.fx.sprayRate * 0.5, realDt);
@@ -339,7 +365,11 @@ export class Game {
     this.particles.update(realDt);
 
     this.camRig.update(renderPos, r.vel, realDt);
-    this.sky.update(this.camRig.camera, renderPos);
+    this.sky.update(this.camRig.camera, renderPos, Sky.timeOfDay(this.runTime));
+    const at = this.sky.atmosphere;
+    this.snowTint.copy(at.hemiSky).lerp(at.sun, 0.5).multiplyScalar(1 - 0.35 * at.night);
+    this.snowfall.update(this.time, this.camRig.camera.position, this.snowTint, tuning.fx.snowfall, this.renderer.domElement.height);
+    this.particles.setLight(this.snowTint);
     this.streamer.update(r.pos.x, r.pos.z, 2);
     this.features.update(r.pos.z, tuning.world.viewDistance, this.time);
     this.flightFx.update(r, renderPos, realDt, this.time, this.state === 'run');
