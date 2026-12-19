@@ -91,6 +91,9 @@ try {
     if (!(end.score > 0)) errors.push('score stayed at 0');
   }
 
+  // One page at a time: software rendering can't keep several games running at once.
+  await page.close();
+
   // A course with a finish line: the bot must reach it and get the results screen.
   const run = await browser.newPage({ viewport: { width: 844, height: 390 } });
   run.on('pageerror', (e) => errors.push(`pageerror (level): ${e.message}`));
@@ -113,6 +116,8 @@ try {
     console.log('finished', JSON.stringify(done));
     if (done.stars < 1) errors.push('level 1: no star for finishing');
   }
+
+  await run.close();
 
   // Title screen screenshot too.
   const title = await browser.newPage({ viewport: { width: 844, height: 390 } });
