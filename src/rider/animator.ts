@@ -200,8 +200,10 @@ export class RiderAnimator {
     const air = this.air.update(inAir ? 1 : 0, 0.1, dt);
     const rail = this.rail.update(r.mode === 'grinding' ? 1 : 0, 0.08, dt);
     const charge = riding && r.tuck ? 0.45 + 0.55 * r.charge : 0;
+    // Kick: he pumps in time with the pushes – sinks, then drives up and forward.
+    const pump = riding && r.kick > 0 ? r.kick * (0.5 - 0.5 * Math.sin(r.kickPhase * 2 * Math.PI)) : 0;
     const crouch = this.crouch.update(
-      Math.max(charge, carve * 0.5, brake * 0.55, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.25 : 0, rail * 0.3),
+      Math.max(charge, pump * 0.7, carve * 0.5, brake * 0.55, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.25 : 0, rail * 0.3),
       0.1,
       dt,
     );

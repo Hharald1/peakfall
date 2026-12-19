@@ -384,7 +384,9 @@ export class Hud {
     // Pulled back: braking. Past the carve threshold to the side: a real carve.
     const braking = riding && dy > tuning.brake.deadZone * R;
     this.stickKnob.classList.toggle('brake', braking);
-    this.stickKnob.classList.toggle('carve', !braking && Math.abs(dx) >= tuning.riding.carveThreshold * R);
+    const kicking = riding && -dy > tuning.kick.deadZone * R;
+    this.stickKnob.classList.toggle('kick', kicking);
+    this.stickKnob.classList.toggle('carve', !braking && !kicking && Math.abs(dx) >= tuning.riding.carveThreshold * R);
   }
 
 
