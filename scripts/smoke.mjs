@@ -91,6 +91,29 @@ try {
     if (!(end.score > 0)) errors.push('score stayed at 0');
   }
 
+  // A course with a finish line: the bot must reach it and get the results screen.
+  const run = await browser.newPage({ viewport: { width: 844, height: 390 } });
+  run.on('pageerror', (e) => errors.push(`pageerror (level): ${e.message}`));
+  await run.goto(`${URL}&level=1`);
+  let done = null;
+  let gateShot = false;
+  for (let t = 0; t < 110 && !done; t++) {
+    await run.waitForTimeout(1000);
+    const i = await run.evaluate(() => window.peakfall?.debugInfo);
+    if (i && !gateShot && i.finishAt - i.distance < 70) {
+      await run.screenshot({ path: `${OUT}/finish-gate.png` });
+      gateShot = true;
+    }
+    if (i?.state === 'results') done = i;
+  }
+  if (!done) errors.push('level 1: the bot never reached the finish line');
+  else {
+    await run.waitForTimeout(1500);
+    await run.screenshot({ path: `${OUT}/results.png` });
+    console.log('finished', JSON.stringify(done));
+    if (done.stars < 1) errors.push('level 1: no star for finishing');
+  }
+
   // Title screen screenshot too.
   const title = await browser.newPage({ viewport: { width: 844, height: 390 } });
   title.on('pageerror', (e) => errors.push(`pageerror (title): ${e.message}`));

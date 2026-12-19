@@ -1,5 +1,23 @@
 # PEAKFALL – changelog
 
+## M4 slice 1: runs and a level system · 2026-12-19
+Alfred: "kör på – skapa olika banor, vill ha ett level system."
+- **Five runs + Free Ride** (`src/world/levels.ts`): First Tracks (gentle morning, 900 m), Pine Ridge (winding forest), Golden Canyon (cliff after cliff at golden hour), Dusk Drop (steep, sunset into night), Moonlight Peak (long night run in snowfall). Each is a seed plus a small tuning patch on top of the base tuning, so every number is still in `tuning.ts`.
+- **Finish line** with a gate and banner; the HUD counts down the metres left. The line is moved past a cliff zone if it would land in one.
+- **Results screen:** score, 1–3 stars (1 = finished, 2 and 3 = score goals), NEW BEST, what you unlocked, NEXT RUN / RETRY / RUNS. Stars and best scores are saved on the device.
+- **Run picker** on the title screen (replaces TAP TO DROP IN): a run opens when the one before is finished; Free Ride opens after First Tracks. Total stars shown.
+- **Pause button** (top right) with RESUME / RESTART / RUNS.
+- `?level=2` (number or id) starts a run directly; the smoke test now also rides First Tracks to the finish and checks the results screen.
+
+### Fixes found while testing every run with the bot
+- **Trapped below a cliff:** a failed wingsuit landing put you back *above* the cliff, so a hard landing could loop forever. Now you get up where you came down (or on the course line beside it).
+- **Stuck in a dip:** on the flatter run-out below a cliff the big terrain rolls could become uphills where the rider stopped dead. Rolls are now calmer on run-outs, and below 3.5 m/s (when not braking) the rider skates himself along the course (`riding.skateBelow`, `riding.skateAccel`).
+
+### Decisions
+- "Level system" = runs that unlock in order with stars, not an XP level for the rider (that is M7 with coins and the shop).
+- The first star is for finishing, so nobody is locked out of the next run by score; score goals give the replay value. Goals were set from bot scores (8k–50k) and need tuning from Alfred's real scores.
+- Cliff spacing per run is kept above ~4.7 × the biggest drop so cliff zones never overlap.
+
 ## Look & feel round: living sky, softer mountain, rounder rider · 2026-12-19
 Alfred: "make the game better – good 3D models, a better mountain and graphics, check the physics", with imaginative, atmospheric mountain games as the mood to aim for.
 - **Time of day** (`src/world/atmosphere.ts`, `tuning.sky`): a run starts in the morning and the day moves on – midday blue, golden hour, sunset, a starry moonlit night, dawn again (one day = `dayLength` 300 s). Sky, fog, sun/moon light and snow colours all blend together. The sun now sits ahead of the rider, so slopes are backlit with long shadows.

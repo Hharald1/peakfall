@@ -236,6 +236,15 @@ export class Rider {
       this.vel.multiplyScalar(Math.max(0, v - decel * dt) / v);
     }
 
+    // Nearly stopped on a flat or in a dip: he skates along the course, so you can never
+    // be left standing still on the mountain.
+    if (v < r.skateBelow && this.brake === 0) {
+      const ch = this.courseHeading();
+      tmpV.set(Math.sin(ch), 0, -Math.cos(ch));
+      tmpV.addScaledVector(n, -tmpV.dot(n)).normalize();
+      this.vel.addScaledVector(tmpV, r.skateAccel * (1 - v / r.skateBelow) * dt);
+    }
+
     // Rebound: the board springs back and pushes him into the next turn.
     const push = this.edge.push(dt);
     if (push > 0) this.vel.addScaledVector(f, push * Math.sign(this.vel.dot(f) || 1));
@@ -446,7 +455,10 @@ export class Rider {
     this.events.push({ type: 'land', impact: a.normalSpeed, surface: this.surface, grade, flightTime: this.flightTime });
     this.flareTimer = 0;
     this.prox = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
-    if (grade === 'BAIL') return this.crash('bail');
+    if (grade === 'BAIL') {
+      this.safePointAfterFlight();
+      return this.crash('bail');
+    }
     // Wings fold, the board hits the snow, and you ride on at the same speed.
     this.vel.addScaledVector(n, -this.vel.dot(n));
     if (grade === 'PERFECT') this.vel.multiplyScalar(tuning.flare.perfectBoost);
@@ -639,6 +651,23 @@ export class Rider {
     this.edge.reset();
     this.brake = this.brakeSide = this.turnVel = 0;
     this.events.push({ type: 'respawn' });
+  }
+
+  /**
+   * A failed wingsuit landing: get back up where you came down (or on the course line
+   * beside it) instead of back above the cliff – otherwise a hard landing can trap you
+   * in a loop of the same jump.
+   */
+  private safePointAfterFlight(): void {
+    const t = this.terrain;
+    const z = this.pos.z;
+    for (const x of [this.pos.x, t.spineX(z)]) {
+      if ((t.normal(x, z, tmpN) as Vector3).y < 0.75 || t.surface(x, z) === 'rock') continue;
+      if (this.colliders.nearest(x, z, 6) < 4) continue;
+      this.safePos.set(x, t.height(x, z), z);
+      this.safeHeading = Math.atan2(t.spineX(z - 20) - x, 20);
+      return;
+    }
   }
 
   private updateSafePoint(dt: number): void {
