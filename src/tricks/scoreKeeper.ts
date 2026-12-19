@@ -46,6 +46,9 @@ export class ScoreKeeper {
           if (e.grade === 'PERFECT') c.add('PERFECT FLARE', 'PERFECT FLARE', s.perfectFlare);
           this.prox = null;
           break;
+        case 'butter':
+          c.add(`BUTTER ${e.degrees}`, 'BUTTER', s.butter * (e.degrees / 180));
+          break;
         case 'crash':
           this.grind = this.press = this.prox = null;
           c.lose();
@@ -56,8 +59,11 @@ export class ScoreKeeper {
     if (r.mode === 'grinding' && this.grind) c.addLive(s.rail * this.grind.factor * dt);
 
     if (r.press) {
-      const name = r.press === 'nose' ? 'NOSE PRESS' : 'TAIL PRESS';
-      if (this.press?.name !== name) this.press = { name, factor: c.begin(name, name) };
+      // (In a butter spin the pressed end swaps between nose and tail: still the same press.)
+      if (!this.press) {
+        const name = r.press === 'nose' ? 'NOSE BUTTER' : 'TAIL BUTTER';
+        this.press = { name, factor: c.begin(name, name) };
+      }
       c.addLive(s.press * this.press.factor * dt);
     } else {
       this.press = null;

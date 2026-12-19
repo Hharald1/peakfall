@@ -97,7 +97,7 @@ export class RiderAnimator {
     // Landing backward flips the stance, and the physics turns the heading 180° in the same
     // step, so the body stays put: mirror the values that live in the board's frame.
     if (this.primed && r.switchStance !== this.lastSwitch) {
-      for (const sm of [this.bank, this.steer]) {
+      for (const sm of [this.bank, this.steer, this.press]) {
         sm.value = -sm.value;
         sm.vel = -sm.vel;
       }
@@ -107,7 +107,8 @@ export class RiderAnimator {
     this.lastSwitch = r.switchStance;
 
     this.renderPos.lerpVectors(r.prevPos, r.pos, alpha).add(this.posOffset);
-    const heading = r.prevHeading + (r.heading - r.prevHeading) * alpha + this.yawOffset;
+    // (A butter spins the board on the snow, away from the way he's going.)
+    const heading = r.prevHeading + (r.heading - r.prevHeading) * alpha + this.yawOffset + r.prevButter + (r.butter - r.prevButter) * alpha;
     const riding = r.mode === 'riding';
     const inAir = r.mode === 'air';
     const flying = r.mode === 'wingsuit';
@@ -115,7 +116,7 @@ export class RiderAnimator {
     // --- Lean: a light lean for small stick moves, a deep carve only near full lock,
     // plus a little from the real turn so course bends and edge changes feel physical.
     const speedT = smoothstep(3, 11, r.speed);
-    const s = riding ? r.steer : 0;
+    const s = riding && !r.press ? r.steer : 0;
     const deep = smoothstep(R.carveThreshold - 0.12, 1, Math.abs(s)) * speedT;
     const light = Math.min(1, Math.abs(s) / R.carveThreshold) * speedT;
     const turn = riding ? wrapAngle(r.heading - r.prevHeading) / SIM_DT : 0;
@@ -136,7 +137,14 @@ export class RiderAnimator {
     const flipping = inAir && (Math.abs(r.air.flipTarget - r.air.flip) > 0.05 || Math.abs(wrapAngle(r.air.flip)) > 0.35);
     const flipTurn = this.flipTurn.update(flipping ? 1 : 0, 0.07, dt);
     const tuck = this.tuck.update(flipping ? 1 : 0, 0.07, dt);
-    const wing = this.wing.update(flying ? 1 : 0, 0.1, dt);
+    // Coming in to land he swings out of the flying pose and gets the board under him,
+    // so he touches down standing in his snowboard stance.
+    const F = tuning.flare;
+    if (!flying || r.clearance > F.standUpBelow * 1.5) this.standing = false;
+    else if ((r.prox.timeToImpact < F.standUpAt || r.flareTimer > 0) && r.clearance < F.standUpBelow) this.standing = true;
+    else if (r.clearance < 1.2) this.standing = true;
+    const standUp = this.standing;
+    const wing = this.wing.update(flying && !standUp ? 1 : 0, standUp ? F.standUpTime : 0.1, dt);
     // Coming in to land he already lifts his chest as the snow gets close, then flares fully.
     const near = flying ? Math.max(smoothstep(1.7, 0.6, r.prox.timeToImpact) * smoothstep(22, 12, r.clearance), smoothstep(7, 2.5, r.clearance)) : 0;
     const flare = this.flare.update(r.flareTimer > 0 ? 1 : 0.6 * near, r.flareTimer > 0 ? 0.08 : 0.2, dt);
@@ -163,7 +171,7 @@ export class RiderAnimator {
     } else {
       if (this.lastMode === 'air') this.pitchLeft = wrapAngle(this.lastPitch);
       this.pitchLeft *= Math.exp(-dt / 0.08);
-      pitch = -press * 0.22 + this.pitchLeft;
+      pitch = -press * tuning.butter.liftDeg * DEG + this.pitchLeft;
       this.pivot.set(0, Math.abs(this.pitchLeft) > 0.01 ? 0.62 : 0, Math.abs(this.pitchLeft) > 0.01 ? 0 : press >= 0 ? -0.68 : 0.68);
     }
     this.lastPitch = pitch;
@@ -197,13 +205,13 @@ export class RiderAnimator {
     const grabbing = inAir && r.air.grab !== null;
     const grabAmount = this.grab.update(grabbing ? 1 : 0, 0.07, dt);
     const tweak = this.tweak.update(grabbing && r.air.grabTime > tuning.score.tweakAfter ? 1 : 0, 0.25, dt);
-    const air = this.air.update(inAir ? 1 : 0, 0.1, dt);
+    const air = this.air.update(inAir || standUp ? 1 : 0, 0.1, dt);
     const rail = this.rail.update(r.mode === 'grinding' ? 1 : 0, 0.08, dt);
     const charge = riding && r.tuck ? 0.45 + 0.55 * r.charge : 0;
     // Kick: he pumps in time with the pushes – sinks, then drives up and forward.
     const pump = riding && r.kick > 0 ? r.kick * (0.5 - 0.5 * Math.sin(r.kickPhase * 2 * Math.PI)) : 0;
     const crouch = this.crouch.update(
-      Math.max(charge, pump * 0.7, carve * 0.5, brake * 0.55, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.25 : 0, rail * 0.3),
+      Math.max(charge, pump * 0.7, carve * 0.5, brake * 0.55, grabbing ? 0.65 : 0, inAir ? 0.2 : 0, r.press ? 0.35 : 0, standUp ? 0.45 : 0, rail * 0.3),
       0.1,
       dt,
     );
@@ -277,6 +285,7 @@ export class RiderAnimator {
   }
 
   private lastGrab: GrabName | null = null;
+  private standing = false; // wingsuit: he has swung into his snowboard stance for the landing
   private readonly rollAxis = new THREE.Vector3(1, 0, 0);
   private rollAngle = 0;
   private rollLift = 0;

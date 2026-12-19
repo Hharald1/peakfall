@@ -1,5 +1,16 @@
 # PEAKFALL – changelog
 
+## Ride School, butters, landing on his feet · 2026-12-19
+Alfred: wings and speed are good now. New: in the wingsuit he should "turn round to snowboard stance so he lands nicely", more tricks "such as butter – drag down on the right side before you jump", and "some kind of instruction in the game, a tutorial map" as the first run.
+- **Wingsuit landing** (`animator.ts`, `tuning.flare.standUp*`): about 0.9 s before touchdown he swings out of the flying pose, gets the board under him and comes in standing in his snowboard stance, arms out, knees bent.
+- **Butter** (`stepButter` in `rider.ts`, `tuning.butter`): hold the right thumb and drag it down (or up) on the snow and he presses on the tail (nose) – now called TAIL BUTTER / NOSE BUTTER. Steer while holding it and the board spins flat on the snow while he keeps sliding the same way: BUTTER 180, 360, 540… (250 points per half turn). Every half turn the stance flips, so stopping after 180 leaves him riding switch. Let go and the board swings back in line; jump mid-butter and it comes round in the air.
+- **Ride School** (`src/ui/tutorial.ts`, first run in `levels.ts`): a gentle, open run with kickers and one cliff near the end. A tip under the score teaches one move at a time – steer, kick, brake, jump, spin, flip, grab, butter, butter spin, wingsuit, landing – and only moves on when you've done the move (it gets ticked off). The wingsuit and landing tips come up when you're in the air off the cliff, whatever lesson is up. Touch and keyboard wording.
+
+### Decisions
+- Ride School is optional: it is run 1 and where a new player starts, but First Tracks is open from the start too, and saved progress is untouched.
+- In a butter the stick spins the board instead of steering; the path stays straight, so it is safe to learn.
+- A butter is drawn around the middle of the board (the stance flip every half turn stays seamless that way).
+
 ## Kick: push the stick forward · 2026-12-19
 Alfred: "Nu har vi bromsfunktionen, men lägg till också så att han kan kicka framåt ifall man drar pilen framåt."
 - **Kick** (`tuning.kick`, `rider.ts`): left stick forward past 30 % (keyboard W / arrow up) and he pushes himself along, in a rhythm of 1.5 pushes a second. Strong from a standstill (5.5 m/s²), fading to nothing at 54 km/h. The knob turns green; he pumps with his knees in time with the pushes. Nothing happens while braking.
