@@ -97,7 +97,7 @@ try {
   // A course with a finish line: the bot must reach it and get the results screen.
   const run = await browser.newPage({ viewport: { width: 844, height: 390 } });
   run.on('pageerror', (e) => errors.push(`pageerror (level): ${e.message}`));
-  await run.goto(`${URL}&level=1`);
+  await run.goto(`${URL}&level=first-tracks`);
   let done = null;
   let gateShot = false;
   for (let t = 0; t < 110 && !done; t++) {

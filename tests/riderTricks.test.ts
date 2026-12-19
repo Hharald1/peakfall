@@ -123,4 +123,45 @@ describe('presses', () => {
     expect(keeper.combo.active).toBe(true);
     expect(keeper.combo.pot).toBeGreaterThan(150 + 100);
   });
+
+  it('steering in a press spins the board on the snow: a butter', () => {
+    const r = new Rider(slope(10), new ColliderHash());
+    r.reset(-8, 10);
+    const keeper = new ScoreKeeper();
+    // Full stick for 1.2 s: a butter 360. He keeps sliding straight down the hill.
+    const ev = run(r, 72, () => ({ hold: true, press: 'tail', steer: 1 }), keeper);
+    const turns = ev.flatMap((e) => (e.type === 'butter' ? [e.degrees] : []));
+    expect(turns).toEqual([180, 360]);
+    expect(Math.abs(r.pos.x)).toBeLessThan(0.5);
+    expect(Math.abs(r.butter)).toBeLessThanOrEqual(Math.PI / 2);
+    expect(keeper.combo.pot).toBeGreaterThan(250 + 500);
+    // Let go (thumb still down, no drag): the board swings back in line, no crash.
+    const after = run(r, 60, () => ({ hold: true }));
+    expect(r.butter).toBe(0);
+    expect(after.some((e) => e.type === 'crash')).toBe(false);
+    expect(r.mode).toBe('riding');
+  });
+
+  it('half a butter leaves him riding switch, and no stick means no spin', () => {
+    const r = new Rider(slope(10), new ColliderHash());
+    r.reset(-8, 10);
+    run(r, 34, () => ({ hold: true, press: 'tail', steer: 1 }));
+    run(r, 60, () => ({ hold: true }));
+    expect(r.switchStance).toBe(true);
+    const still = new Rider(slope(10), new ColliderHash());
+    still.reset(-8, 10);
+    const ev = run(still, 120, () => ({ hold: true, press: 'nose' }));
+    expect(still.butter).toBe(0);
+    expect(ev.some((e) => e.type === 'butter')).toBe(false);
+  });
+
+  it('jumping out of a butter comes round in the air and lands', () => {
+    const r = new Rider(slope(10), new ColliderHash());
+    r.reset(-8, 12);
+    run(r, 20, () => ({ hold: true, press: 'tail', steer: 1 }));
+    const ev = run(r, 60 * 3, (i) => ({ released: i === 0 }));
+    expect(ev.some((e) => e.type === 'pop')).toBe(true);
+    expect(ev.some((e) => e.type === 'crash')).toBe(false);
+    expect(r.mode).toBe('riding');
+  });
 });

@@ -14,7 +14,7 @@ afterAll(() => applyLevel(FREE_RIDE));
 
 describe('levels', () => {
   it('free ride is the default tuning, and switching levels leaves nothing behind', () => {
-    applyLevel(LEVELS[3]);
+    applyLevel(LEVELS.find((l) => l.id === 'dusk-drop')!);
     expect(tuning.world.slopeDeg).toBe(25);
     applyLevel(FREE_RIDE);
     expect(JSON.stringify(tuning)).toBe(defaults);
@@ -34,11 +34,13 @@ describe('levels', () => {
   it('unlocks in order', () => {
     const none = { stars: {}, best: {} };
     expect(isUnlocked(0, none)).toBe(true);
-    expect(isUnlocked(1, none)).toBe(false);
+    expect(LEVELS[0].tutorial).toBe(true);
+    expect(isUnlocked(1, none)).toBe(true); // Ride School is optional
+    expect(isUnlocked(2, none)).toBe(false);
     expect(freeRideUnlocked(none)).toBe(false);
-    const one = { stars: { [LEVELS[0].id]: 1 }, best: {} };
-    expect(isUnlocked(1, one)).toBe(true);
-    expect(isUnlocked(2, one)).toBe(false);
+    const one = { stars: { 'first-tracks': 1 }, best: {} };
+    expect(isUnlocked(2, one)).toBe(true);
+    expect(isUnlocked(3, one)).toBe(false);
     expect(freeRideUnlocked(one)).toBe(true);
   });
 

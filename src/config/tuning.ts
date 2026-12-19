@@ -83,6 +83,14 @@ export const tuning = {
     maxSpeed: 15, // m/s (54 km/h): the push fades out to nothing at this speed
     rhythm: 1.5, // pushes per second
   },
+  butter: {
+    // Press on the nose or tail (right thumb held and dragged) and steer: the board spins flat on the snow.
+    spinRate: 6.5, // rad/s at full stick (a 360 in about a second)
+    spinAccel: 40, // rad/s²
+    deadZone: 0.25, // stick deflection before the board starts to spin
+    settle: 9, // 1/s how quickly the board swings back in line when you let go
+    liftDeg: 19, // how far the other end of the board lifts off the snow (visual)
+  },
   landing: {
     maxAngleDeg: 35, // board vs velocity (switch allowed)
     maxImpact: { groomed: 15, powder: 20, ice: 12 }, // m/s into the slope
@@ -134,6 +142,9 @@ export const tuning = {
     normalDamping: 8, // 1/s: how fast the flare kills speed into the slope
     settleSpeed: 1.5, // m/s: soft sink toward the snow while flaring
     sinkPerMeter: 0.7, // extra sink (m/s) per metre of height while flaring: no floating if you flare high
+    standUpAt: 0.9, // s before touchdown he swings out of the flying pose into his snowboard stance
+    standUpBelow: 12, // m: only this close to the snow
+    standUpTime: 0.16, // s (smoothing) that swing takes
     lookAhead: 0.3, // s ahead along the flight where the flare reads the ground
     speedLoss: 0.12, // share of speed lost by a full flare
     perfectNormal: 4, // m/s into the slope
@@ -185,6 +196,7 @@ export const tuning = {
     switchBonus: 0.2,
     rail: 100, // per second
     press: 50, // per second
+    butter: 250, // per half turn of a butter spin
     proximity: 100, // per second × tier multiplier
     perfectFlare: 1000,
     comboTime: 2.5, // s of plain riding before the pot is banked

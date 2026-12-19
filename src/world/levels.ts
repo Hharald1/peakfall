@@ -17,9 +17,27 @@ export interface Level {
   /** Score needed for the second and third star (the first star is reaching the finish). */
   stars: [number, number];
   patch: Patch;
+  /** Ride School: tips on screen teach the controls one at a time (see ui/tutorial.ts). */
+  tutorial?: boolean;
 }
 
 export const LEVELS: Level[] = [
+  {
+    id: 'ride-school',
+    name: 'Ride School',
+    blurb: 'Learn the moves, one at a time.',
+    length: 1900,
+    stars: [3000, 8000],
+    tutorial: true,
+    patch: {
+      world: { seed: 101, slopeDeg: 18, spineAmplitude: 40, spineWavelength: 700, valleyHalfWidth: 64, rollAmplitude: 2.2, bumpAmplitude: 0.8 },
+      cliffs: { firstAt: 1350, spacing: 2000, minDrop: 40, maxDrop: 46 },
+      props: { treesPerChunk: 8, rocksPerChunk: 2, clearLineHalfWidth: 24 },
+      kickers: { spacing: 70, height: 2.5 },
+      sky: { startTime: 0.25, dayLength: 0 },
+      fx: { snowfall: 0 },
+    },
+  },
   {
     id: 'first-tracks',
     name: 'First Tracks',
@@ -217,14 +235,14 @@ export function recordRun(level: Level, score: number, stars: number): { progres
   return { progress, newBest };
 }
 
-/** A level is open when it's the first one or the one before it has been finished. */
+/** Ride School and the first course are always open; the rest open when the one before is finished. */
 export function isUnlocked(index: number, progress: Progress): boolean {
-  return index === 0 || (progress.stars[LEVELS[index - 1].id] ?? 0) > 0;
+  return index <= 1 || (progress.stars[LEVELS[index - 1].id] ?? 0) > 0;
 }
 
 /** Free ride opens once the first course is done. */
 export function freeRideUnlocked(progress: Progress): boolean {
-  return (progress.stars[LEVELS[0].id] ?? 0) > 0;
+  return (progress.stars['first-tracks'] ?? 0) > 0;
 }
 
 export function totalStars(progress: Progress): number {

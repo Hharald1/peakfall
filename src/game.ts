@@ -27,6 +27,7 @@ import { fmt, type MenuAction } from './ui/hud';
 import { FREE_RIDE, LEVELS, applyLevel, finishDistance, loadProgress, recordRun, starsFor, type Level } from './world/levels';
 import { FinishGate } from './world/finish';
 import { save } from './core/save';
+import { Tutorial } from './ui/tutorial';
 import { BOARDS, SUITS, findGear, levelFor, loadProfile, saveProfile, unlockedBetween, xpForRun, type Profile } from './core/profile';
 
 type AppState = 'title' | 'run' | 'results';
@@ -70,6 +71,7 @@ export class Game {
   private readonly loop: FixedLoop;
   private state: AppState = 'title';
   private level: Level = FREE_RIDE;
+  private tutorial: Tutorial | null = null;
   private finishAt = Infinity; // m from the start to the finish line
   private gate: FinishGate | null = null;
   private lastStars = 0;
@@ -253,6 +255,8 @@ export class Game {
 
   private startRun(titleMode = false): void {
     this.score = new ScoreKeeper();
+    this.tutorial = this.level.tutorial && !titleMode ? new Tutorial(this.hud.isTouch) : null;
+    this.hud.setTip('');
     this.xpPaid = false;
     this.runTime = 0;
     this.rider.reset(START_Z, titleMode ? 10 : 8);
@@ -352,6 +356,7 @@ export class Game {
   /** Crossed the finish line: bank the combo, count the stars, save, show the results. */
   private finish(): void {
     const level = this.level;
+    this.hud.setTip('');
     this.score.combo.bank();
     this.handleScore();
     const score = this.score.combo.banked;
@@ -408,6 +413,11 @@ export class Game {
     }
     if (bot) this.input.consumeGestures();
     this.rider.step(dt, input);
+    if (this.tutorial && this.state === 'run') {
+      this.tutorial.step(dt, this.rider, input, this.rider.events);
+      const tip = this.tutorial.tip(this.rider);
+      this.hud.setTip(tip.text, tip.step, tip.total, tip.done);
+    }
     this.score.step(dt, this.rider, this.rider.events);
     this.handleScore();
     this.handleEvents();

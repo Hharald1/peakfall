@@ -129,6 +129,12 @@ describe('rider animation flows', () => {
     expect(m.maxPointJerk).toBeLessThan(0.06);
   });
 
+  it('butter: the board spins round on the snow and the stance flips without a pop', () => {
+    const m = watch(10, 60 * 4, (i) => ({ hold: i >= 30 && i < 170, press: i >= 30 && i < 150 ? 'tail' : null, steer: i >= 40 && i < 130 ? 1 : 0 }));
+    show('butter', m);
+    expect(m.maxPointJerk).toBeLessThan(0.08);
+  });
+
   it('a 180 lands switch without the body snapping around', () => {
     let popAt = -1;
     const m = watch(4, 220, (i, r) => {

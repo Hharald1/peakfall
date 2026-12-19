@@ -39,6 +39,7 @@ export class Hud {
   private warnEl: HTMLElement;
   private linesEl: HTMLElement;
   private hintEl: HTMLElement;
+  private tipEl: HTMLElement;
   private gradeEl: HTMLElement;
   private gradeTimer = 0;
   private touch: boolean;
@@ -95,6 +96,7 @@ export class Hud {
       <div class="speedlines"></div>
       <div class="warn"></div>
       <div class="flight hidden"><span class="alt">0</span><small>${strings.altitude}</small><div class="tier"></div><div class="prox"><i></i></div></div>
+      <div class="tip hidden"><span class="n"></span><span class="t"></span></div>
       <div class="msg"></div>
       <div class="grade"></div>
       <div class="hint-flare hidden">${touch ? strings.flareHint : strings.flareHintKeys}</div>
@@ -149,6 +151,7 @@ export class Hud {
     this.warnEl = q('.warn');
     this.linesEl = q('.speedlines');
     this.hintEl = q('.hint-flare');
+    this.tipEl = q('.tip');
     this.gradeEl = q('.grade');
     this.scoreEl = q('.score');
     this.scoreV = q('.score .v');
@@ -363,6 +366,18 @@ export class Hud {
     const unit = left ? strings.toGo : strings.distance;
     if (this.distUnit.textContent !== unit) this.distUnit.textContent = unit;
   }
+
+  /** Ride School tip under the score ('' hides it). */
+  setTip(text: string, step = 0, total = 0, done = false): void {
+    const key = `${text}|${done}`;
+    if (key === this.tipKey) return;
+    this.tipKey = key;
+    this.tipEl.classList.toggle('hidden', text === '');
+    this.tipEl.classList.toggle('done', done);
+    (this.tipEl.querySelector('.n') as HTMLElement).textContent = done ? '✓' : step > 0 ? `${step}/${total}` : '';
+    (this.tipEl.querySelector('.t') as HTMLElement).textContent = text;
+  }
+  private tipKey = '';
 
   flash(text: string, seconds = 1.2): void {
     this.msg.textContent = text;

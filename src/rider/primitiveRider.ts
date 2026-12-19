@@ -223,7 +223,7 @@ export class PrimitiveRider implements RiderVisual {
     pelvis.position.set(
       (0.02 + crouch * 0.05 + carveToe * 0.06 - carveHeel * 0.1 - tuck * 0.04) * ride,
       RIG.hipHeight - crouch * 0.3 - tuck * 0.2 - carveHeel * 0.16,
-      -facing * p.press * 0.1,
+      -sw * p.press * 0.16, // (by stance, not by where he looks: in a butter the stance flips every half turn)
     );
     pelvis.rotation.set(0, facing * RIG.openYaw * 0.5 * ride, 0);
     pelvis.updateMatrix();
@@ -241,7 +241,7 @@ export class PrimitiveRider implements RiderVisual {
     // Heelside carve: shoulders open further toward where he's going, so the front hand
     // comes down beside the front foot. (Relative to facing, so switch mirrors regular.)
     const yaw = ease(this.ease.yaw, facing * (RIG.openYaw * (1 + carveHeel) + steerToe * 0.15) * ride, 0.1);
-    const sideBend = (-facing * p.press * 0.18 + p.balance * p.rail * 0.25) * ride + flail * 0.35 * Math.sin(p.time * 5.3 + 1);
+    const sideBend = (-sw * p.press * 0.24 + p.balance * p.rail * 0.25) * ride + flail * 0.35 * Math.sin(p.time * 5.3 + 1);
     bend += limp * -0.2 + flail * 0.4 * Math.sin(p.time * 7.1);
     // Grab: bend down toward the board so the hand gets there; nose/tail grabs lean to that end.
     const stanceFront = p.switchStance ? 1 : 0;

@@ -50,6 +50,7 @@ export type RiderEvent =
   | { type: 'flare' }
   | { type: 'roll'; dir: number }
   | { type: 'respawn' }
+  | { type: 'butter'; degrees: number } // another half turn of a butter spin
   | { type: 'rebound'; strength: number }; // edge change after a deep, clean carve: the board springs back
 
 const UP = new Vector3(0, 1, 0);
@@ -79,6 +80,14 @@ export class Rider {
   brake = 0; // 0..1 how hard he's skidding to slow down
   brakeSide = 0; // −1 / +1 which way the board swung across to brake
   kick = 0; // 0..1 how hard he's pushing himself along
+  /** Butter: how far the board is spun round on the snow, away from the way he's going (rad, −90°..90°: past that the stance flips). */
+  butter = 0;
+  prevButter = 0;
+  private butterVel = 0;
+  private butterTotal = 0; // rad spun in this press
+  private butterCount = 0; // half turns already paid
+  private butterFlip = false; // odd number of half turns: the pressed end now trails
+  private pressing = false;
   kickPhase = 0; // turns: one per push (the body pumps in time with it)
   private turnVel = 0; // rad/s the board is turning: eased, so a turn never starts or stops in one frame
   /** Visual-only corrections (snapping onto a rail, lining up after a landing): the renderer eases these in. */
@@ -128,6 +137,8 @@ export class Rider {
     this.pos.set(x, this.terrain.height(x, z), z);
     this.prevPos.copy(this.pos);
     this.heading = this.prevHeading = 0;
+    this.butter = this.prevButter = this.butterVel = 0;
+    this.pressing = false;
     this.vel.set(0, 0, -speed);
     this.alongSlope(speed);
     this.mode = 'riding';
@@ -223,7 +234,7 @@ export class Rider {
     const across = tmpS.crossVectors(n, f).normalize();
     const B = tuning.brake;
     this.edge.grip(this.vel, f, across, n, surf, this.brake > 0 ? B.light + (B.hard - B.light) * this.brake : 1, dt);
-    const deep = Math.abs(this.steer) >= r.carveThreshold;
+    const deep = !this.press && Math.abs(this.steer) >= r.carveThreshold;
     const rebound = this.edge.flexStep(this.steer, deep, speed, this.brake > 0, dt);
     this.carving = deep && this.edge.carving && speed >= tuning.carving.reboundMinSpeed && this.brake === 0;
     if (rebound > 0) {
@@ -267,7 +278,7 @@ export class Rider {
     if (push > 0) this.vel.addScaledVector(f, push * Math.sign(this.vel.dot(f) || 1));
 
     // Nose/tail press: hold the right thumb and drag it up/down.
-    this.press = input.hold && input.press && speed > 4 ? input.press : null;
+    this.stepButter(dt, input.hold && input.press && speed > 4 ? input.press : null, input.steer);
 
     // Charge while holding; release = ollie.
     if (input.hold) this.charge = Math.min(1, this.charge + dt / r.chargeTime);
@@ -298,6 +309,64 @@ export class Rider {
     this.updateSafePoint(dt);
   }
 
+  /**
+   * Press and butter. Holding a press, the stick no longer steers: it spins the board flat
+   * on the snow around the pressed end while he keeps sliding the same way. Every half
+   * turn the stance flips (so the spin angle stays within ±90°) and the pressed end swaps
+   * between leading and trailing. Let go and the board swings back in line.
+   */
+  private stepButter(dt: number, wanted: 'nose' | 'tail' | null, steer: number): void {
+    const b = tuning.butter;
+    this.prevButter = this.butter;
+    if (wanted && !this.pressing) {
+      this.butterFlip = false;
+      this.butterTotal = this.butterCount = 0;
+    }
+    this.pressing = wanted !== null;
+    let target: number;
+    if (wanted) target = Math.abs(steer) > b.deadZone ? steer * b.spinRate : 0;
+    else target = Math.max(-b.spinRate, Math.min(b.spinRate, -this.butter * b.settle));
+    const dv = b.spinAccel * dt;
+    this.butterVel += Math.max(-dv, Math.min(dv, target - this.butterVel));
+    const step = this.butterVel * dt;
+    this.butter += step;
+    if (wanted) {
+      this.butterTotal += Math.abs(step);
+      // (A spin that's 20° short of the next half turn still counts.)
+      while (this.butterTotal >= (this.butterCount + 1) * Math.PI - 0.35) {
+        this.butterCount++;
+        this.events.push({ type: 'butter', degrees: this.butterCount * 180 });
+      }
+    } else if (Math.abs(this.butter) < 0.005 && Math.abs(this.butterVel) < 0.05) {
+      this.butter = this.butterVel = 0;
+    }
+    if (Math.abs(this.butter) > Math.PI / 2) {
+      const turn = Math.sign(this.butter) * Math.PI;
+      this.butter -= turn;
+      this.prevButter -= turn;
+      this.switchStance = !this.switchStance;
+      this.butterFlip = !this.butterFlip;
+    }
+    this.press = wanted ? (this.butterFlip ? (wanted === 'nose' ? 'tail' : 'nose') : wanted) : null;
+  }
+
+  /** Leave the snow mid-butter: the board keeps its angle and comes round in the air. */
+  private butterOut(): void {
+    if (this.butter === 0 && this.butterVel === 0) return;
+    this.prevHeading += this.prevButter - this.butter; // (the air's first step draws heading + spin)
+    this.air.spin = this.butter;
+    this.air.spinVel = this.butterVel;
+    this.butter = this.prevButter = this.butterVel = 0;
+    this.pressing = false;
+  }
+
+  /** Any other end of riding (rail, crash): the board swings straight over a few frames. */
+  private dropButter(): void {
+    this.snapYaw += this.butter;
+    this.butter = this.prevButter = this.butterVel = 0;
+    this.pressing = false;
+  }
+
   private tryMount(airborne: boolean): boolean {
     if (this.grindCooldown > 0) return false;
     const m = findMount(this.terrain, this.pos, this.vel, this.heading, airborne);
@@ -315,6 +384,7 @@ export class Rider {
     this.grind.position(this.pos);
     this.snapTo(before, this.heading + wrapAngle(base - this.heading));
     this.mode = 'grinding';
+    this.dropButter();
     this.press = null;
     this.events.push({ type: 'grind', name: this.grind.name });
   }
@@ -593,7 +663,7 @@ export class Rider {
       target = speed > 1.5 ? travel + this.brakeSide * across : this.heading;
       rate = B.turnRate;
     } else {
-      target = this.courseHeading() + carveAngle(this.steer);
+      target = this.courseHeading() + carveAngle(this.press || this.butter !== 0 ? 0 : this.steer); // (in a butter the stick spins the board instead)
       rate = r.turnRate * (1 + (r.highSpeedTurnFactor - 1) * Math.min(1, speed / 25));
     }
     const diff = wrapAngle(target - this.heading);
@@ -631,6 +701,7 @@ export class Rider {
     this.airTime = 0;
     this.air.start(this.switchStance);
     this.airBase = this.heading;
+    this.butterOut();
     this.grabArmed = false;
     this.holdAir = 0;
     this.press = null;
@@ -649,6 +720,7 @@ export class Rider {
 
   private crash(reason: CrashReason): void {
     this.mode = 'crashed';
+    this.dropButter();
     this.press = null;
     this.air.start(this.switchStance);
     this.canDeploy = false;
@@ -674,6 +746,8 @@ export class Rider {
     this.pos.y = this.terrain.height(this.pos.x, this.pos.z);
     this.prevPos.copy(this.pos);
     this.heading = this.prevHeading = this.safeHeading;
+    this.butter = this.prevButter = this.butterVel = 0;
+    this.pressing = false;
     this.forward(this.vel);
     this.alongSlope(tuning.riding.respawnSpeed);
     this.mode = 'riding';
