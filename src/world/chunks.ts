@@ -14,11 +14,17 @@ interface Tile {
   props: Prop[];
 }
 
-const SURFACE_COLORS: Record<Surface, THREE.Color> = {
-  groomed: new THREE.Color(0xeef3fb),
+const SNOW_COLORS: Record<Exclude<Surface, 'rock'>, THREE.Color> = {
+  groomed: new THREE.Color(0xf1f5fc),
   powder: new THREE.Color(0xffffff),
-  ice: new THREE.Color(0xb6daf0),
-  rock: new THREE.Color(0x6b6f7a),
+  ice: new THREE.Color(0xb4dcf4),
+};
+const HOLLOW = new THREE.Color(0xb9cdf0); // blue shade in dips
+const ROCK_DARK = new THREE.Color(0x4f5263);
+const ROCK_LIGHT = new THREE.Color(0x8d8794);
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 };
 
 const MAX_TREES = 4000;
@@ -33,12 +39,13 @@ export class TerrainStreamer {
   private rocks: THREE.InstancedMesh;
   private propsDirty = false;
   private tmpColor = new THREE.Color();
+  private tmpRock = new THREE.Color();
 
   constructor(
     private readonly terrain: TerrainSampler,
     private readonly seed: number,
   ) {
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     const propMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.trees = new THREE.InstancedMesh(createTreeGeometry(), propMat, MAX_TREES);
     this.rocks = new THREE.InstancedMesh(createRockGeometry(), propMat, MAX_ROCKS);
@@ -109,25 +116,78 @@ export class TerrainStreamer {
   private buildTile(key: string, ix: number, iz: number): void {
     const size = tuning.world.chunkSize;
     const seg = tuning.world.chunkSegments;
-    const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-    geo.rotateX(-Math.PI / 2);
-    const x0 = (ix + 0.5) * size;
-    const z0 = (iz + 0.5) * size;
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) + x0;
-      const z = pos.getZ(i) + z0;
-      pos.setXYZ(i, x, this.terrain.height(x, z), z);
-      const c = this.tmpColor.copy(SURFACE_COLORS[this.terrain.surface(x, z)]);
-      const shade = 1 + 0.035 * valueNoise(x / 7, z / 7, this.seed + 1);
-      c.multiplyScalar(shade);
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
+    const cell = size / seg;
+    const t = this.terrain;
+    // Heights on the tile grid plus one ring around it, so slopes and hollows are
+    // measured the same way on both sides of a tile edge (no seams in the shading).
+    const n = seg + 3;
+    const hs = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) hs[j * n + i] = t.height((ix * seg + i - 1) * cell, (iz * seg + j - 1) * cell);
     }
+    const count = (seg + 1) * (seg + 1);
+    const positions = new Float32Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const c = this.tmpColor;
+    for (let j = 0; j <= seg; j++) {
+      for (let i = 0; i <= seg; i++) {
+        const g = (j + 1) * n + i + 1;
+        const x = (ix * seg + i) * cell;
+        const z = (iz * seg + j) * cell;
+        const h = hs[g];
+        const k = (j * (seg + 1) + i) * 3;
+        positions[k] = x;
+        positions[k + 1] = h;
+        positions[k + 2] = z;
+        const nx = -(hs[g + 1] - hs[g - 1]) / (2 * cell);
+        const nz = -(hs[g + n] - hs[g - n]) / (2 * cell);
+        const len = Math.hypot(nx, 1, nz);
+        normals[k] = nx / len;
+        normals[k + 1] = 1 / len;
+        normals[k + 2] = nz / len;
+        // Snow by kind, with soft blue hollows and bright crests (cheap ambient shading).
+        const kind = t.snowType ? t.snowType(x, z) : 'groomed';
+        c.copy(SNOW_COLORS[kind]);
+        const hollow = (hs[g + 1] + hs[g - 1] + hs[g + n] + hs[g - n]) / 4 - h; // > 0 in a dip
+        const shade = Math.max(-1, Math.min(1, hollow * 2.2));
+        if (shade > 0) c.lerp(HOLLOW, shade * 0.45);
+        else c.multiplyScalar(1 - shade * 0.04);
+        c.multiplyScalar(1 + 0.03 * valueNoise(x / 9, z / 9, this.seed + 1));
+        // Steep ground is bare rock: layered bands, a little snow caught on the ledges.
+        const rock = smooth(0.76, 0.62, 1 / len);
+        if (rock > 0) {
+          const band = 0.5 + 0.5 * Math.sin(h * 0.55 + 2.5 * valueNoise(x / 23, z / 23, this.seed + 2));
+          const r = this.tmpRock.copy(ROCK_DARK).lerp(ROCK_LIGHT, band * 0.75 + 0.25 * valueNoise(x / 5, z / 5, this.seed + 4));
+          const dusting = Math.max(0, valueNoise(x / 6, h / 3, this.seed + 6)) * 0.35;
+          r.lerp(SNOW_COLORS.groomed, dusting);
+          c.lerp(r, rock);
+        }
+        colors[k] = c.r;
+        colors[k + 1] = c.g;
+        colors[k + 2] = c.b;
+      }
+    }
+    // Same triangle split as meshHeight() in terrain.ts.
+    const index = new Uint16Array(seg * seg * 6);
+    let q = 0;
+    for (let j = 0; j < seg; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = j * (seg + 1) + i;
+        const b = a + seg + 1;
+        index[q++] = a;
+        index[q++] = b;
+        index[q++] = a + 1;
+        index[q++] = b;
+        index[q++] = b + 1;
+        index[q++] = a + 1;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.receiveShadow = true;
@@ -151,7 +211,10 @@ export class TerrainStreamer {
         q.setFromAxisAngle(up, prop.rot);
         p.set(prop.x, prop.y - 0.2, prop.z);
         if (prop.kind === 'tree' && nt < MAX_TREES) {
-          s.setScalar(prop.scale);
+          // Every tree a little different: slim or stout, deep green or frosted.
+          const v = (prop.rot * 7.3) % 1;
+          s.set(prop.scale * (0.85 + 0.3 * v), prop.scale * (1.15 - 0.3 * v), prop.scale * (0.85 + 0.3 * v));
+          this.trees.setColorAt(nt, this.tmpColor.setRGB(0.82 + 0.18 * v, 0.9 + 0.1 * ((v * 3) % 1), 0.86 + 0.14 * v));
           this.trees.setMatrixAt(nt++, m.compose(p, q, s));
         } else if (prop.kind === 'rock' && nr < MAX_ROCKS) {
           s.set(prop.scale * 1.3, prop.scale * 0.9, prop.scale * 1.1);
@@ -162,6 +225,7 @@ export class TerrainStreamer {
     this.trees.count = nt;
     this.rocks.count = nr;
     this.trees.instanceMatrix.needsUpdate = true;
+    if (this.trees.instanceColor) this.trees.instanceColor.needsUpdate = true;
     this.rocks.instanceMatrix.needsUpdate = true;
     this.propsDirty = false;
   }

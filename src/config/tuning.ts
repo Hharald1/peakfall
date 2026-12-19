@@ -203,6 +203,12 @@ export const tuning = {
   fx: {
     sprayRate: 220, // particles/s at full carve and speed
     landingPuff: 50,
+    snowfall: 1, // 0 = clear air, 1 = light snow drifting past
+    trackLength: 90, // m of board track left in the snow behind the rider (0 = none)
+  },
+  sky: {
+    dayLength: 300, // s for a whole day: dawn → day → sunset → night → dawn (0 = time stands still)
+    startTime: 0.08, // time of day at the start of a run: 0 dawn, 0.22 midday, 0.45 golden hour, 0.6 sunset, 0.8 night
   },
   audio: {
     master: 0.8,

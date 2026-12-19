@@ -23,6 +23,8 @@ export interface TerrainSampler {
   cliffsBetween(zMin: number, zMax: number): Cliff[];
   normal(x: number, z: number, out?: Vec3Like): Vec3Like;
   surface(x: number, z: number): Surface;
+  /** The kind of snow at a spot, ignoring how steep it is (no rock). */
+  snowType?(x: number, z: number): Exclude<Surface, 'rock'>;
   spineX(z: number): number;
   kickersBetween(zMin: number, zMax: number): Kicker[];
   railsBetween(zMin: number, zMax: number): Rail[];
@@ -187,6 +189,9 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
   const surface = (x: number, z: number): Surface => {
     const n = normal(x, z);
     if (n.y < Math.cos((48 * Math.PI) / 180)) return 'rock';
+    return snowType(x, z);
+  };
+  const snowType = (x: number, z: number): Exclude<Surface, 'rock'> => {
     const dx = Math.abs(x - spineX(z));
     if (cliffProfile(z).landing && dx < w.valleyHalfWidth) return 'powder'; // soft landings
     const offPiste = Math.max(0, dx - w.valleyHalfWidth * 0.7) / w.valleyHalfWidth;
@@ -196,5 +201,27 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     return 'groomed';
   };
 
-  return { height, normal, surface, spineX, cliffsBetween, kickersBetween: course.kickersBetween, railsBetween: course.railsBetween };
+  return { height, normal, surface, snowType, spineX, cliffsBetween, kickersBetween: course.kickersBetween, railsBetween: course.railsBetween };
+}
+
+/**
+ * Height of the drawn terrain mesh at (x, z): the height function sampled on the tile
+ * grid and joined by flat triangles, exactly like the tiles in chunks.ts. Things that
+ * must sit on the visible snow (the board's track) use this instead of height().
+ */
+export function meshHeight(terrain: TerrainSampler, x: number, z: number): number {
+  const cell = tuning.world.chunkSize / tuning.world.chunkSegments;
+  const x0 = Math.floor(x / cell) * cell;
+  const z0 = Math.floor(z / cell) * cell;
+  const u = (x - x0) / cell;
+  const v = (z - z0) / cell;
+  // Each grid square is split along the diagonal from (x0, z1) to (x1, z0).
+  const hb = terrain.height(x0, z0 + cell);
+  const hd = terrain.height(x0 + cell, z0);
+  if (u + v <= 1) {
+    const ha = terrain.height(x0, z0);
+    return ha + u * (hd - ha) + v * (hb - ha);
+  }
+  const hc = terrain.height(x0 + cell, z0 + cell);
+  return hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
 }

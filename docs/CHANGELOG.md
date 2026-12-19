@@ -1,5 +1,21 @@
 # PEAKFALL – changelog
 
+## Look & feel round: living sky, softer mountain, rounder rider · 2026-12-19
+Alfred: "make the game better – good 3D models, a better mountain and graphics, check the physics", with imaginative, atmospheric mountain games as the mood to aim for.
+- **Time of day** (`src/world/atmosphere.ts`, `tuning.sky`): a run starts in the morning and the day moves on – midday blue, golden hour, sunset, a starry moonlit night, dawn again (one day = `dayLength` 300 s). Sky, fog, sun/moon light and snow colours all blend together. The sun now sits ahead of the rider, so slopes are backlit with long shadows.
+- **Sky** (`src/world/sky.ts`): sun/moon disc with glow, stars, and three layers of mountain ranges with snowy tops and mist at their feet, all drawn in the sky shader (no extra draw calls).
+- **Mountain:** terrain is smooth-shaded with normals that match across tiles (no seams), blue shade in hollows and bright crests, and rock that blends in by steepness with layered bands and snow on ledges.
+- **Trees and rocks:** snow-laden pines with drooping tiers, each one a slightly different shape and shade; boulders are uneven with snow on top.
+- **Rider:** rounded limbs, jacket with hood and zip, beanie with pompom, wrap-around goggles, neck warmer, mittens; board with round raised nose and tail, sidecut, bindings and boots. Same rig and animation as before.
+- **Board track + snowfall:** the board leaves a line in the snow (thin in a carve, wide in a skid, deeper in powder; `fx.trackLength`), and light snow drifts past the camera (`fx.snowfall`).
+- **Physics check:** measured a 3.6 km autopilot run on the real mountain – no micro-hops off the snow, median 57 km/h, top riding speed ~74 km/h (p90), no unexplained crashes. Nothing changed in the feel Alfred approved.
+
+### Decisions
+- Kept the low-poly look but moved from flat-shaded grey to smooth snow with coloured light; the mood comes from light and silhouettes, not detail.
+- Night is moonlit and bright enough to ride; the cycle is tunable or can be frozen (`dayLength` 0).
+- Cost: ~350–400k triangles (was ~250k) and still under 110 draw calls. Dynamic resolution stays as the safety net; M6 has the real performance pass.
+- `scripts/shot.mjs` takes screenshots at chosen times of day and with a close-up camera (uses `peakfall.setTimeOfDay`).
+
 ## Feedback round 5: real carving, braking, the right hand in the snow · 2026-12-18
 Alfred: turning left he puts the wrong arm in the snow; the carve boost is wrong – read up on how carving really works and build that; and he wants to brake: pull the left stick back and he skids ("kasar") to slow down a little. (Kept: hand in the snow only near full stick; edge changes are fast enough.)
 - **Right hand in the snow:** the hand on the inside of the turn goes down – rear hand on the toe side, front hand on the heel side, so turning left puts the left hand down (both stances). On the heel side the shoulders open toward the nose so the front hand reaches the snow; each hand eases on its own, so they hand over smoothly at the edge change, and the hand lifts off with the shoulder as he rises out of the carve.

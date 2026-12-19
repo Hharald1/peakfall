@@ -22,6 +22,11 @@ export class SnowParticles {
     this.tint.setHex(hex);
   }
 
+  /** Tint all snow by the light of the time of day (white at noon, blue at night). */
+  setLight(c: THREE.Color): void {
+    (this.points.material as THREE.PointsMaterial).color.copy(c);
+  }
+
   constructor() {
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -31,7 +36,7 @@ export class SnowParticles {
       vertexColors: true,
       map: softDot(),
       alphaTest: 0.02,
-      size: 0.24,
+      size: 0.2,
       sizeAttenuation: true,
       transparent: true,
       opacity: 0.85,
