@@ -13,7 +13,8 @@ export function gradeLanding(normalSpeed: number, angleDeg: number, surface: Sur
   const k = surface === 'powder' ? f.powderBonus : surface === 'groomed' ? 1 : f.hardPenalty;
   if (normalSpeed < f.perfectNormal * k && angleDeg < f.perfectAngleDeg * k) return 'PERFECT';
   if (normalSpeed < f.cleanNormal * k && angleDeg < f.cleanAngleDeg * k) return 'CLEAN';
-  if (normalSpeed < f.sketchyNormal * k && angleDeg < f.sketchyAngleDeg * k) return 'SKETCHY';
+  // A soft touch at a bad angle is still a landing (a sketchy one): only a hard hit is a bail.
+  if (normalSpeed < f.sketchyNormal * k && (angleDeg < f.sketchyAngleDeg * k || normalSpeed < f.cleanNormal * k)) return 'SKETCHY';
   return 'BAIL';
 }
 

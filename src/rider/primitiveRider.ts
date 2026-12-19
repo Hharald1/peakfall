@@ -36,6 +36,9 @@ export interface RiderPose {
   wingsuit: number; // 0..1 blend into the flying pose
   flare: number; // 0..1 flare (body pitches up)
   tumble: number; // 0..1 crash tumble progress
+  tumbleAngle?: number; // rad he has rolled so far (default: two somersaults over the tumble)
+  tumbleAxis?: THREE.Vector3; // rig-space axis he rolls around (default X: over the nose)
+  tumbleLift?: number; // m he bounces off the snow
   switchStance: boolean;
   facing: number; // −1..1 smoothed: +1 = moving toward the regular nose (rig −Z); turns gradually in spins
   spinRate: number; // rad/s yaw rate: arms trail behind in spins
@@ -135,7 +138,6 @@ export class PrimitiveRider implements RiderVisual {
   /** Dress the rider (suit colours) and paint the board (see core/profile.ts for the gear). */
   setGear(suit: Partial<Record<keyof typeof SWATCH, number>>, board: DeckPalette): void {
     recolor(this.object, suit);
-    (this.body.membranes.material as THREE.MeshLambertMaterial).color.setHex(suit.teal ?? SWATCH.teal);
     const deck = this.body.board.getObjectByName('deck') as THREE.Mesh | undefined;
     if (deck) repaintDeck(deck, board);
   }
@@ -173,7 +175,8 @@ export class PrimitiveRider implements RiderVisual {
     const carveToe = ease(this.ease.toe, p.carve * smoothstep(0, 0.35, toe) * ride, 0.1);
     const carveHeel = ease(this.ease.heel, p.carve * smoothstep(0, 0.35, -toe) * ride, 0.1);
     // (Squash < 0 is a stretch: the legs push long as the board springs back after a carve.)
-    const crouch = Math.max(0, Math.min(1, p.crouch + p.squash * 0.7)) * ride;
+    let crouch = Math.max(0, Math.min(1, p.crouch + p.squash * 0.7)) * ride;
+    if (p.tumble > 0) crouch += (0.3 + 0.3 * Math.sin(p.time * 6.7) * smoothstep(1, 0.75, p.tumble) - crouch) * smoothstep(0, 0.1, p.tumble);
     const tuck = p.tuck * ride;
     const steerToe = p.steer * sw * ride;
     const lead = facing >= 0 ? 0 : 1; // hand/foot on the side he's moving toward
@@ -185,10 +188,21 @@ export class PrimitiveRider implements RiderVisual {
       this.q2.slerpQuaternions(this.flyQ, this.flareQ, p.flare);
       this.q.slerp(this.q2, w);
     }
-    if (p.tumble > 0) this.q.multiply(this.q2.setFromAxisAngle(X_AXIS, p.tumble * Math.PI * 4));
+    // Ragdoll: the whole body rolls around its middle and goes limp (arms, legs and board
+    // flop about), then he ends up lying in the snow.
+    const limp = smoothstep(0, 0.1, p.tumble);
+    const rollAngle = p.tumble > 0 ? (p.tumbleAngle ?? p.tumble * Math.PI * 4) : 0;
+    const flail = limp * smoothstep(1, 0.75, p.tumble);
+    if (p.tumble > 0) this.q.multiply(this.q2.setFromAxisAngle(p.tumbleAxis ?? X_AXIS, rollAngle));
     this.rig.quaternion.copy(this.q);
     this.pivot.set(0, 0.6 + 0.26 * w, 0);
     this.rig.position.copy(this.pivot).sub(this.v.copy(this.pivot).applyQuaternion(this.q));
+    if (p.tumble > 0) {
+      // Keep the lowest part of the rolling body on the snow: feet, then side, then head.
+      const c = Math.cos(rollAngle);
+      const along = c > 0 ? 0.6 * c : 1.05 * c;
+      this.rig.position.y += Math.hypot(along, 0.28 * Math.sin(rollAngle)) - 0.6 + (p.tumbleLift ?? 0);
+    }
 
     // --- Board: pulled up in the tuck and in grabs, tweaked by the grab. In the wingsuit it
     // goes up behind the legs, edge-on to the camera (feet end at FLY_FEET, see riderBody).
@@ -197,6 +211,11 @@ export class PrimitiveRider implements RiderVisual {
     const style = p.grabAmount * (0.4 + 0.6 * p.tweak) * ride;
     board.position.set(-0.05 * tuck - 0.42 * w, tuck * 0.3 + p.grabAmount * 0.34 * ride + p.air * 0.05 * ride + 0.42 * w, 0);
     board.rotation.set(g ? g.pitch * sw * style : 0, 0, (g ? g.roll * style : 0) - w * Math.PI / 2);
+    if (flail > 0) {
+      board.rotation.x += flail * 0.4 * Math.sin(p.time * 8.3);
+      board.rotation.z += flail * 0.35 * Math.sin(p.time * 6.1 + 2);
+      board.position.y += limp * 0.06;
+    }
     board.updateMatrix();
     for (const i of [0, 1]) this.ankle[i].set(-0.02, RIG.ankle, (i === 0 ? -1 : 1) * RIG.footHalf).applyMatrix4(board.matrix);
 
@@ -222,7 +241,8 @@ export class PrimitiveRider implements RiderVisual {
     // Heelside carve: shoulders open further toward where he's going, so the front hand
     // comes down beside the front foot. (Relative to facing, so switch mirrors regular.)
     const yaw = ease(this.ease.yaw, facing * (RIG.openYaw * (1 + carveHeel) + steerToe * 0.15) * ride, 0.1);
-    const sideBend = (-facing * p.press * 0.18 + p.balance * p.rail * 0.25) * ride;
+    const sideBend = (-facing * p.press * 0.18 + p.balance * p.rail * 0.25) * ride + flail * 0.35 * Math.sin(p.time * 5.3 + 1);
+    bend += limp * -0.2 + flail * 0.4 * Math.sin(p.time * 7.1);
     // Grab: bend down toward the board so the hand gets there; nose/tail grabs lean to that end.
     const stanceFront = p.switchStance ? 1 : 0;
     const grabHand = g ? (g.hand === 'front' ? stanceFront : 1 - stanceFront) : -1;
@@ -257,7 +277,7 @@ export class PrimitiveRider implements RiderVisual {
     torso.updateMatrix();
     // Head looks where he's going (over the leading shoulder), a bit less down than the chest.
     const look = facing * (1.05 * ride + steerToe * 0.2) - yaw;
-    head.rotation.set(0, look, bend * 0.55 - tuck * 0.45 + w * 0.9, 'YZX');
+    head.rotation.set(flail * 0.4 * Math.sin(p.time * 9.1 + 0.5), look * (1 - limp), bend * 0.55 - tuck * 0.45 + w * 0.9 + flail * 0.35 * Math.sin(p.time * 7.7), 'YZX');
 
     // --- Arms: blend hand targets for the moment, then IK. Offsets are in a snow-aligned
     // frame (forward over the toes, up from the snow, outward along the board) so arms hang
@@ -306,8 +326,17 @@ export class PrimitiveRider implements RiderVisual {
     }
     // Wingsuit: arms straight out to the sides.
     if (w > 0.001) {
-      lerpTo(this.target[0], this.v.copy(this.shoulder[0]).add(this.tmp(0, 0, -0.6)), w);
-      lerpTo(this.target[1], this.v.copy(this.shoulder[1]).add(this.tmp(0, 0, 0.6)), w);
+      lerpTo(this.target[0], this.v.copy(this.shoulder[0]).add(this.tmp(0.02, 0, -0.6)), w);
+      lerpTo(this.target[1], this.v.copy(this.shoulder[1]).add(this.tmp(0.02, 0, 0.6)), w);
+    }
+    // Ragdoll: arms flung out and flopping, then sprawled in the snow.
+    if (limp > 0) {
+      for (const i of [0, 1]) {
+        const out = i === 0 ? -1 : 1;
+        const ph = p.time * 9.5 + i * 2.4;
+        this.v.copy(this.shoulder[i]).add(this.tmp(0.12 + flail * 0.3 * Math.sin(ph), 0.12 + flail * 0.32 * Math.sin(ph * 0.73 + 1), out * (0.46 + flail * 0.12 * Math.sin(ph * 1.31))));
+        lerpTo(this.target[i], this.v, limp);
+      }
     }
     // Spins: hands trail a little behind the turn.
     const lag = Math.max(-0.3, Math.min(0.3, p.spinRate * 0.025)) * ride;

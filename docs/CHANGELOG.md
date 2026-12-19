@@ -1,5 +1,18 @@
 # PEAKFALL – changelog
 
+## Ragdoll, clearer wingsuit, softer landings, four more runs · 2026-12-19
+Alfred's notes: ragdoll when he crashes, more runs, a little faster, the wings should read as a wingsuit, and the wingsuit landing "isn't good – he should angle up as he nears the ground".
+- **Ragdoll** (`animator.ts`, `primitiveRider.ts`, `tuning.crash`): on a crash the body goes limp and rolls over the nose – one to three rolls depending on speed, around a slightly different axis each time – with arms, legs, board and head flopping, small bounces, and he ends up lying in the snow before he's back on his feet (1.7 s, was 1.2).
+- **Wingsuit you can see** (`buildWings` in `riderBody.ts`): big striped orange/cream wings with a dark leading edge – arm wings out past the hands down to the feet, and a tail wing to the board. The flight camera sits closer and higher so you look down on the open wings.
+- **Landing in the wingsuit** (`rider.ts`, `landing.ts`, `tuning.flare`): he lifts his chest as the snow gets close, and flares by himself just before touchdown if you don't (your own well-timed flare is still the only way to a PERFECT). The flare rounds out toward the snow ahead instead of the snow below, and a soft touchdown at a bad angle is SKETCHY, not a crash. Measured with the bot not flaring at all: 0 bails in 16 landings (before, about half ended in a crash).
+- **A little faster:** air drag down 20 % (about 78 km/h standing, 110 in a tuck on the base slope).
+- **Four more runs** (nine + Free Ride): Kicker Park (jump after jump at midday), Thunder Bowl (big rolls in a snowstorm), Needle Gorge (narrow canyon flights), Peakfall (the whole mountain, 4.2 km, dawn to dusk). The title screen shows the runs as ten small cards (5 × 2).
+
+### Decisions
+- The auto-flare never gives PERFECT (it is graded CLEAN at best), so timing the flare yourself still pays.
+- The wings are bigger than a real suit on purpose: from the chase camera they have to read as wings.
+- Ragdoll is animation only: the crash physics (slide to a stop, respawn at the last safe point) are unchanged apart from a slightly longer slide.
+
 ## Rider level: XP, boards and suits · 2026-12-19
 Alfred said yes to a level for the rider (XP that unlocks boards and suits).
 - **XP after every run** (`src/core/profile.ts`): points / 25 + metres / 10 + 60 per star at the finish. Leaving a run early (restart, back to the runs, Free Ride) still pays for the points and metres.
