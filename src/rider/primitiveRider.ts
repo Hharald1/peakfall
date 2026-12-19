@@ -12,6 +12,8 @@ import { Smooth, SmoothVec3, smoothstep } from '../core/spring';
 import { placeBone, SOFT_START, solveTwoBone } from './ik';
 import { buildRiderBody, RIG, type RiderBody } from './riderBody';
 import { RiderExtras } from './riderExtras';
+import { recolor, SWATCH } from './riderParts';
+import { repaintDeck, type DeckPalette } from './boardDeck';
 
 /** Everything the rig needs for one frame. The animator smooths these before they get here. */
 export interface RiderPose {
@@ -128,6 +130,14 @@ export class PrimitiveRider implements RiderVisual {
     const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
     this.flyQ.setFromRotationMatrix(m);
     this.flareQ.copy(this.flyQ).premultiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, 0.9));
+  }
+
+  /** Dress the rider (suit colours) and paint the board (see core/profile.ts for the gear). */
+  setGear(suit: Partial<Record<keyof typeof SWATCH, number>>, board: DeckPalette): void {
+    recolor(this.object, suit);
+    (this.body.membranes.material as THREE.MeshLambertMaterial).color.setHex(suit.teal ?? SWATCH.teal);
+    const deck = this.body.board.getObjectByName('deck') as THREE.Mesh | undefined;
+    if (deck) repaintDeck(deck, board);
   }
 
   get joints(): RiderJoints {

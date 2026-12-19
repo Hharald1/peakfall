@@ -1,5 +1,19 @@
 # PEAKFALL – changelog
 
+## Rider level: XP, boards and suits · 2026-12-19
+Alfred said yes to a level for the rider (XP that unlocks boards and suits).
+- **XP after every run** (`src/core/profile.ts`): points / 25 + metres / 10 + 60 per star at the finish. Leaving a run early (restart, back to the runs, Free Ride) still pays for the points and metres.
+- **Rider level 1–12**; each level takes 200 XP more than the last (300 to level 2, 14 300 in total to level 12). Shown with an XP bar on the title screen and on the results screen (+XP, LEVEL UP, new gear).
+- **Gear** (looks only): six boards (Ridgeline, Sorbet, Polar, Lava, Aurora, Solid Gold) and six suits (Trail Teal, Sunburst, Glacier, Ember, Moss, Midnight). Something new opens at every level from 2 to 9, then 11 and 12. GEAR button on the title screen; the picture slides up so the rider is visible while you choose, and he changes at once.
+- **How gear is drawn:** a suit is a swap of the model sheet's swatches on the rider's vertex colours (`recolor` in `riderParts.ts`, scarf and wingsuit included); a board is the same deck graphic repainted with other colours (`repaintDeck`).
+
+- **Sound on/off button** (Alfred: "måste finnas ett sätt att stänga av ljudet"): a speaker button, top right on the title screen and next to the pause button during a run. It turns red and crossed out when off, and the choice is saved on the device.
+
+### Decisions
+- Gear has no stats yet – that belongs with coins and the shop in M7; XP and levels are in place for it.
+- Sunburst (yellow jacket, the look from Alfred's action pictures) is the first unlock, at level 2, about one finished run in.
+- The smoke test earns no XP, so it never changes a saved profile.
+
 ## The rider from Alfred's model sheet · 2026-12-19
 Alfred sent three pictures – a model sheet (front, side, back, head close-ups, board, colour swatches) and two action shots – and asked for the rider and board to be rebuilt to match: still built in code, same skeleton and moves, with a scarf and pompom that move in the wind, good on an iPhone by day and by night.
 - **New look** (`src/rider/riderBody.ts`, helpers in `riderParts.ts`): faceted low-poly like the sheet. Slouchy beanie with a cream stripe and a big pompom, shaggy hair, cream-framed goggles with an orange lens and a cut-out for the nose, a face (nose, smile), neck gaiter, teal puffer jacket with hood, zip, pocket zips and cream sleeve stripes, dark cuffs and big mittens, baggy cargo pants with orange pocket flaps, chunky boots with a pale sole in bindings with orange straps. Every colour is one of the sheet's swatches (`SWATCH`).

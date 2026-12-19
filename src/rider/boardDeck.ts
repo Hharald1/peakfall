@@ -36,15 +36,17 @@ function rise(z: number): number {
 }
 
 const rgb = (hex: number): [number, number, number] => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-const C = {
-  teal: rgb(SWATCH.teal),
-  tealDark: rgb(SWATCH.tealDark),
-  cream: rgb(SWATCH.cream),
-  yellow: rgb(SWATCH.yellow),
-  orange: rgb(SWATCH.orange),
-  coral: rgb(SWATCH.coral),
-};
 type RGB = [number, number, number];
+const DECK_KEYS = ['teal', 'tealDark', 'cream', 'yellow', 'orange', 'coral'] as const;
+type DeckKey = (typeof DECK_KEYS)[number];
+/** Colours to paint the deck with instead of the sheet's swatches. */
+export type DeckPalette = Partial<Record<DeckKey, number>>;
+// The colours being painted with (set by paintTexture for the board design in use).
+const C = {} as Record<DeckKey, RGB>;
+function usePalette(palette: DeckPalette): void {
+  for (const k of DECK_KEYS) C[k] = rgb(palette[k] ?? SWATCH[k]);
+}
+usePalette({});
 
 /** Triangle wave, 0..1..0 with period 1. */
 const tri = (v: number) => 1 - Math.abs(2 * (v - Math.floor(v)) - 1);
@@ -91,7 +93,8 @@ const TEX_H = 512; // along the board
 const RIM = 0.009; // orange edge line (m)
 
 /** One texture: the top sheet in the left half, the base in the right half. */
-function paintTexture(): THREE.DataTexture {
+function paintTexture(palette: DeckPalette = {}): THREE.DataTexture {
+  usePalette(palette);
   const data = new Uint8Array(TEX_W * 2 * TEX_H * 4);
   const S = 2; // samples per pixel side (smooth edges)
   for (let side = 0; side < 2; side++) {
@@ -202,4 +205,12 @@ export function buildDeck(): THREE.Mesh {
   mesh.name = 'deck';
   mesh.castShadow = true;
   return mesh;
+}
+
+/** Repaint a deck built by buildDeck() in another board design. */
+export function repaintDeck(deck: THREE.Mesh, palette: DeckPalette): void {
+  const mat = deck.material as THREE.MeshLambertMaterial;
+  mat.map?.dispose();
+  mat.map = paintTexture(palette);
+  mat.needsUpdate = true;
 }

@@ -5,6 +5,8 @@ import { tuning } from '../config/tuning';
 import { STEER_RANGE_PX } from '../input/input';
 import type { LandingGrade } from '../player/landing';
 import type { ProximityTier } from '../player/proximity';
+import { BOARDS, SUITS, levelFor, type GearItem, type Profile } from '../core/profile';
+import { SWATCH } from '../rider/riderParts';
 import { FREE_RIDE, LEVELS, freeRideUnlocked, isUnlocked, totalStars, type Level, type Progress } from '../world/levels';
 
 export type MenuAction = 'next' | 'retry' | 'levels' | 'resume' | 'restart' | 'pause';
@@ -43,6 +45,11 @@ export class Hud {
   onWings: (() => void) | null = null;
   onPickLevel: ((id: string) => void) | null = null;
   onMenu: ((action: MenuAction) => void) | null = null;
+  onEquip: ((kind: 'board' | 'suit', id: string) => void) | null = null;
+  private gearEl!: HTMLElement;
+  private soundBtn!: HTMLElement;
+  onSound: (() => void) | null = null;
+  onGear: ((open: boolean) => void) | null = null;
   private levelsEl!: HTMLElement;
   private resultsEl!: HTMLElement;
   private pauseBtn!: HTMLElement;
@@ -69,6 +76,10 @@ export class Hud {
       <div class="title">
         <h1>${strings.title}</h1>
         <p class="tag">${strings.tagline}</p>
+        <div class="riderbar">
+          <span class="lvl"></span><span class="xpbar"><i></i></span><span class="xptext"></span>
+          <button class="gear-btn">${strings.gear}</button>
+        </div>
         <p class="pick">${strings.pickLevel} <span class="total"></span></p>
         <div class="levels"></div>
         <p class="hint">${touch ? strings.hintTouch : strings.hintKeys}</p>
@@ -90,6 +101,7 @@ export class Hud {
       <button class="wings hidden">${strings.wings}</button>
       <div class="stick hidden"><div class="knob"></div></div>
       <button class="pause-btn hidden" aria-label="Pause"><i></i><i></i></button>
+      <button class="sound-btn" aria-label="Sound"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#fff"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cross" d="M17 9l5 6M22 9l-5 6"/></svg></button>
       <div class="paused hidden">
         <p>${strings.paused}</p>
         <div class="row">
@@ -98,6 +110,11 @@ export class Hud {
           <button data-act="levels">${strings.levels}</button>
         </div>
       </div>
+      <div class="gear hidden">
+        <div class="gear-row"><b>${strings.boards}</b><div class="items" data-kind="board"></div></div>
+        <div class="gear-row"><b>${strings.suits}</b><div class="items" data-kind="suit"></div></div>
+        <div class="row"><button data-act="close" class="primary">${strings.close}</button></div>
+      </div>
       <div class="results hidden">
         <h2>${strings.finish}</h2>
         <p class="name"></p>
@@ -105,6 +122,8 @@ export class Hud {
         <p class="total"><span class="v">0</span> <small class="best"></small></p>
         <p class="goals"></p>
         <p class="unlock"></p>
+        <div class="xpline"><span class="gain"></span><span class="lvl"></span><span class="xpbar"><i></i></span></div>
+        <p class="levelup"></p>
         <div class="row">
           <button data-act="next" class="primary">${strings.next}</button>
           <button data-act="retry">${strings.retry}</button>
@@ -144,6 +163,7 @@ export class Hud {
     this.levelsEl = q('.levels');
     this.resultsEl = q('.results');
     this.pauseBtn = q('.pause-btn');
+    this.soundBtn = q('.sound-btn');
     this.distUnit = q('.dist small');
     // Buttons act on pointerdown (no 300 ms wait on phones) and never reach the game canvas.
     const press = (el: HTMLElement, fn: (target: HTMLElement) => void) =>
@@ -158,9 +178,18 @@ export class Hud {
       if (!b.classList.contains('locked')) this.onPickLevel?.(b.dataset.id!);
     });
     press(this.resultsEl, (b) => this.onMenu?.(b.dataset.act as MenuAction));
+    this.gearEl = q('.gear');
+    press(this.title, (b) => {
+      if (b.classList.contains('gear-btn')) this.showGear(true);
+    });
+    press(this.gearEl, (b) => {
+      if (b.dataset.act === 'close') this.showGear(false);
+      else if (b.dataset.id && !b.classList.contains('locked')) this.onEquip?.((b.parentElement as HTMLElement).dataset.kind as 'board' | 'suit', b.dataset.id);
+    });
     press(this.paused, (b) => this.onMenu?.(b.dataset.act as MenuAction));
     press(this.root, (b) => {
       if (b === this.pauseBtn) this.onMenu?.('pause');
+      if (b === this.soundBtn) this.onSound?.();
     });
     this.wingsBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -228,8 +257,10 @@ export class Hud {
 
   showTitle(show: boolean): void {
     this.title.classList.toggle('hidden', !show);
+    if (!show) this.showGear(false);
     this.hud.classList.toggle('hidden', show);
     this.pauseBtn.classList.toggle('hidden', show);
+    this.soundBtn.classList.toggle('in-run', !show);
   }
 
   /** Fill the run picker on the title screen from the saved progress. */
@@ -250,6 +281,38 @@ export class Hud {
     (this.title.querySelector('.pick .total') as HTMLElement).textContent = `★ ${totalStars(progress)} / ${LEVELS.length * 3}`;
   }
 
+  /** Show the sound button as on or off (crossed out). */
+  setSound(on: boolean): void {
+    this.soundBtn.classList.toggle('off', !on);
+  }
+
+  /** Rider level bar on the title screen and the gear lists (what's open, what's worn). */
+  setProfile(p: Profile): void {
+    const l = levelFor(p.xp);
+    const bar = this.title.querySelector('.riderbar') as HTMLElement;
+    (bar.querySelector('.lvl') as HTMLElement).textContent = `${strings.level} ${l.level}`;
+    (bar.querySelector('.xpbar i') as HTMLElement).style.transform = `scaleX(${l.need ? l.into / l.need : 1})`;
+    (bar.querySelector('.xptext') as HTMLElement).textContent = l.need ? `${fmt(l.into)} / ${fmt(l.need)} ${strings.xp}` : strings.maxLevel;
+    const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
+    const item = (g: GearItem, worn: string, a: number, b: number) => {
+      const open = g.level <= l.level;
+      return `<button class="item${open ? '' : ' locked'}${g.id === worn ? ' on' : ''}" data-id="${g.id}"><i style="background:linear-gradient(135deg, ${css(a)} 50%, ${css(b)} 50%)"></i><span>${g.name}</span><small>${open ? '' : `${strings.level} ${g.level}`}</small></button>`;
+    };
+    (this.gearEl.querySelector('[data-kind="board"]') as HTMLElement).innerHTML = BOARDS.map((g) =>
+      item(g, p.board, g.palette.teal ?? SWATCH.teal, g.palette.orange ?? SWATCH.orange),
+    ).join('');
+    (this.gearEl.querySelector('[data-kind="suit"]') as HTMLElement).innerHTML = SUITS.map((g) =>
+      item(g, p.suit, g.palette.tealDark ?? SWATCH.tealDark, g.palette.coral ?? SWATCH.coral),
+    ).join('');
+  }
+
+  /** The gear picker hides the run cards so the rider behind it is easy to see. */
+  showGear(show: boolean): void {
+    this.gearEl.classList.toggle('hidden', !show);
+    this.onGear?.(show);
+    this.title.classList.toggle('behind', show);
+  }
+
   /** Pick a run by id as if its card was tapped (keyboard). */
   pickIfOpen(id: string): void {
     const card = this.levelsEl.querySelector(`[data-id="${id}"]`);
@@ -257,7 +320,7 @@ export class Hud {
   }
 
   /** The end-of-run panel. `unlocked` names what this run opened (or ''). */
-  showResults(r: { level: Level; score: number; stars: number; best: number; newBest: boolean; hasNext: boolean; unlocked: string } | null): void {
+  showResults(r: { level: Level; score: number; stars: number; best: number; newBest: boolean; hasNext: boolean; unlocked: string; xp: number; xpTotal: number; gear: string } | null): void {
     this.resultsEl.classList.toggle('hidden', !r);
     this.pauseBtn.classList.toggle('hidden', !!r || !this.title.classList.contains('hidden'));
     if (!r) return;
@@ -272,6 +335,18 @@ export class Hud {
     q('.best').classList.toggle('new', r.newBest);
     q('.goals').textContent = `★★ ${fmt(r.level.stars[0])}   ★★★ ${fmt(r.level.stars[1])}`;
     q('.unlock').textContent = r.unlocked ? `${strings.unlocked} ${r.unlocked}` : '';
+    const before = levelFor(r.xpTotal - r.xp);
+    const after = levelFor(r.xpTotal);
+    q('.gain').textContent = `+${fmt(r.xp)} ${strings.xp}`;
+    q('.xpline .lvl').textContent = `${strings.level} ${after.level}`;
+    // The bar starts where it was (or empty after a level-up) and fills to the new XP.
+    const fill = q('.xpline .xpbar i');
+    fill.style.transition = 'none';
+    fill.style.transform = `scaleX(${after.level > before.level || !before.need ? 0 : before.into / before.need})`;
+    void fill.offsetWidth;
+    fill.style.transition = '';
+    fill.style.transform = `scaleX(${after.need ? after.into / after.need : 1})`;
+    q('.levelup').textContent = after.level > before.level ? `${strings.levelUp}${r.gear ? ` ${strings.newGear} ${r.gear}` : ''}` : '';
     q('[data-act="next"]').classList.toggle('hidden', !r.hasNext);
     q('[data-act="retry"]').classList.toggle('primary', !r.hasNext);
   }

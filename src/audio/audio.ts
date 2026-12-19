@@ -11,7 +11,11 @@ export class AudioEngine {
   private scrapeGain!: GainNode;
   private scrapeFilter!: BiquadFilterNode;
   private noise!: AudioBuffer;
-  private muted = false;
+  private paused = false; // the game is paused or hidden
+  private off = false; // the player turned the sound off
+  private get muted(): boolean {
+    return this.paused || this.off;
+  }
 
   /** Call from a touch/click handler. Safe to call many times. */
   unlock(): void {
@@ -57,10 +61,21 @@ export class AudioEngine {
     loop(this.scrapeFilter, this.scrapeGain);
   }
 
+  /** Silence while the game is paused or hidden. */
   setMuted(muted: boolean): void {
-    this.muted = muted;
+    this.paused = muted;
+    this.apply();
+  }
+
+  /** The player's sound switch (stays off until they turn it on again). */
+  setEnabled(on: boolean): void {
+    this.off = !on;
+    this.apply();
+  }
+
+  private apply(): void {
     if (!this.ctx) return;
-    if (muted) void this.ctx.suspend();
+    if (this.muted) void this.ctx.suspend();
     else void this.ctx.resume();
   }
 

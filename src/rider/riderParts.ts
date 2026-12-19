@@ -86,3 +86,38 @@ export function selfLit<T extends THREE.Material>(mat: T, amount = 0.14): T {
   };
   return mat;
 }
+
+const SWATCH_KEYS = Object.keys(SWATCH) as (keyof typeof SWATCH)[];
+
+/**
+ * Dress the rider in other colours: every vertex painted in one of the sheet's swatches
+ * gets `palette`'s colour for that swatch (or the sheet's own back, when it has none).
+ * Works on any vertex-coloured mesh under `root`; textured meshes (the deck) are skipped.
+ */
+export function recolor(root: THREE.Object3D, palette: Partial<Record<keyof typeof SWATCH, number>>): void {
+  const c = new THREE.Color();
+  const table = SWATCH_KEYS.map((k) => {
+    const from = new THREE.Color(SWATCH[k]);
+    const to = new THREE.Color(palette[k] ?? SWATCH[k]);
+    return { from, to };
+  });
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const attr = mesh.geometry?.attributes.color as THREE.BufferAttribute | undefined;
+    if (!mesh.isMesh || !attr) return;
+    // Remember which swatch each vertex was painted with, the first time.
+    let slots = mesh.userData.swatchSlots as Int8Array | undefined;
+    if (!slots) {
+      slots = new Int8Array(attr.count).fill(-1);
+      for (let i = 0; i < attr.count; i++) {
+        c.fromBufferAttribute(attr, i);
+        slots[i] = table.findIndex((t) => Math.abs(t.from.r - c.r) + Math.abs(t.from.g - c.g) + Math.abs(t.from.b - c.b) < 0.004);
+      }
+      mesh.userData.swatchSlots = slots;
+    }
+    for (let i = 0; i < attr.count; i++) {
+      if (slots[i] >= 0) attr.setXYZ(i, table[slots[i]].to.r, table[slots[i]].to.g, table[slots[i]].to.b);
+    }
+    attr.needsUpdate = true;
+  });
+}

@@ -83,7 +83,8 @@ Goal: ride → cliff → wings → fly → flare → land → ride, unbroken.
 ## M7 – Game structure & progression
 - [ ] Title screen with an autopilot run in the background, mountain map, pause menu
 - [ ] Settings: sensitivity, invert pitch, tilt steering, landing assist, quality, sound
-- [ ] Coins, XP & levels, shop (boards and wingsuits with stats; cosmetics: colors, goggles, trails, landing FX), three daily missions, save system v2
+- [x] XP & rider level 1–12 that unlock boards and suits (looks only), gear picker on the title screen
+- [ ] Coins, shop (boards and wingsuits with stats; cosmetics: colors, goggles, trails, landing FX), three daily missions, save system v2
 
 ## M8 – More mountains & modes
 - [ ] Pine Ridge, Norrsken (aurora night), Glacier Canyon, Avalanche Peak (avalanche chase)
