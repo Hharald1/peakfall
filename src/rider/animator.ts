@@ -137,7 +137,9 @@ export class RiderAnimator {
     const flipTurn = this.flipTurn.update(flipping ? 1 : 0, 0.07, dt);
     const tuck = this.tuck.update(flipping ? 1 : 0, 0.07, dt);
     const wing = this.wing.update(flying ? 1 : 0, 0.1, dt);
-    const flare = this.flare.update(r.flareTimer > 0 ? 1 : 0, 0.08, dt);
+    // Coming in to land he already lifts his chest as the snow gets close, then flares fully.
+    const near = flying ? Math.max(smoothstep(1.7, 0.6, r.prox.timeToImpact) * smoothstep(22, 12, r.clearance), smoothstep(7, 2.5, r.clearance)) : 0;
+    const flare = this.flare.update(r.flareTimer > 0 ? 1 : 0.6 * near, r.flareTimer > 0 ? 0.08 : 0.2, dt);
     const press = this.press.update(r.press === 'nose' ? 1 : r.press === 'tail' ? -1 : 0, 0.08, dt);
 
     // --- Board attitude. "Up" is the snow under him – in the air the slope he'll land on,
@@ -222,6 +224,24 @@ export class RiderAnimator {
     if (!this.primed) this.facing.snap(this.facingTarget);
     const facing = this.facing.update(this.facingTarget, 0.12, dt);
 
+    // Ragdoll: how hard he hit decides how many times he rolls; he slows down and ends up
+    // lying in the snow for a moment before he's back on his feet.
+    const tumble = r.mode === 'crashed' ? Math.max(1e-4, 1 - r.crashTimer / tuning.crash.tumbleTime) : 0;
+    if (r.mode === 'crashed') {
+      if (this.lastMode !== 'crashed') {
+        const k = r.crashes;
+        this.rollTurns = Math.max(1, Math.min(3, Math.round(this.lastSpeed / 9)));
+        this.rollAxis.set(1, 0.3 * Math.sin(k * 12.9), 0.55 * Math.sin(k * 78.2)).normalize();
+        this.rollDir = facing >= 0 ? -1 : 1; // over the nose, the way he was going
+      }
+      const u = Math.min(1, tumble / tuning.crash.rollPart);
+      const e = 1 - Math.pow(1 - u, 2.4);
+      this.rollAngle = this.rollDir * e * (this.rollTurns * 2 * Math.PI + Math.PI / 2);
+      this.rollLift = tuning.crash.bounce * this.rollTurns * (1 - u) * (1 - u) * Math.abs(Math.sin(this.rollAngle)) * smoothstep(0, 0.08, tumble);
+    } else {
+      this.lastSpeed = r.speed;
+    }
+
     this.visual.setPose({
       dt,
       time,
@@ -241,7 +261,10 @@ export class RiderAnimator {
       balance: r.mode === 'grinding' ? r.grind.balance : 0,
       wingsuit: wing,
       flare,
-      tumble: r.mode === 'crashed' ? 1 - r.crashTimer / tuning.crash.tumbleTime : 0,
+      tumble,
+      tumbleAngle: this.rollAngle,
+      tumbleAxis: this.rollAxis,
+      tumbleLift: this.rollLift,
       switchStance: r.switchStance,
       facing,
       spinRate,
@@ -252,4 +275,10 @@ export class RiderAnimator {
   }
 
   private lastGrab: GrabName | null = null;
+  private readonly rollAxis = new THREE.Vector3(1, 0, 0);
+  private rollAngle = 0;
+  private rollLift = 0;
+  private rollTurns = 2;
+  private rollDir = -1;
+  private lastSpeed = 0;
 }

@@ -27,8 +27,8 @@ export const tuning = {
   riding: {
     gravity: 9.81,
     friction: { groomed: 0.045, powder: 0.11, ice: 0.02 }, // gliding along the board
-    drag: 0.0105, // air drag k in a = k v²
-    tuckDrag: 0.0047,
+    drag: 0.0084, // air drag k in a = k v² (top speed ≈ 78 km/h standing on the base slope)
+    tuckDrag: 0.0039, // (≈ 110 km/h in a tuck)
     turnRate: 2.6, // rad/s the board turns toward the wanted carve angle (low speed)
     maxCarveDeg: 62, // max steering: biggest carve angle away from straight down the course
     steerCurve: 1.6, // >1 = progressive: small drags turn gently, only big drags turn hard
@@ -78,7 +78,7 @@ export const tuning = {
   },
   landing: {
     maxAngleDeg: 35, // board vs velocity (switch allowed)
-    maxImpact: { groomed: 13, powder: 18, ice: 10 }, // m/s into the slope
+    maxImpact: { groomed: 15, powder: 20, ice: 12 }, // m/s into the slope
     squashPerImpact: 0.045,
   },
   cliffs: {
@@ -122,16 +122,19 @@ export const tuning = {
   },
   flare: {
     showMarkerBelow: 25, // m above ground
+    autoTime: 0.45, // s before touchdown the suit flares by itself if you haven't (0 = never). A flare of your own can be PERFECT, the automatic one at best CLEAN
     duration: 0.9, // s the flare acts
-    normalDamping: 5.5, // 1/s: how fast the flare kills speed into the slope
+    normalDamping: 8, // 1/s: how fast the flare kills speed into the slope
     settleSpeed: 1.5, // m/s: soft sink toward the snow while flaring
+    sinkPerMeter: 0.7, // extra sink (m/s) per metre of height while flaring: no floating if you flare high
+    lookAhead: 0.3, // s ahead along the flight where the flare reads the ground
     speedLoss: 0.12, // share of speed lost by a full flare
     perfectNormal: 4, // m/s into the slope
     perfectAngleDeg: 12,
     cleanNormal: 8,
-    cleanAngleDeg: 24,
+    cleanAngleDeg: 32,
     sketchyNormal: 12,
-    sketchyAngleDeg: 35,
+    sketchyAngleDeg: 55,
     powderBonus: 1.3, // thresholds × this on powder
     hardPenalty: 0.75, // thresholds × this on ice/rock
     perfectBoost: 1.1, // speed × this after a PERFECT flare
@@ -181,13 +184,15 @@ export const tuning = {
     repeatDecay: [0.5, 0.25, 0.1],
   },
   crash: {
-    tumbleTime: 1.2,
-    tumbleDrag: 2.5,
+    tumbleTime: 1.7, // s of ragdoll before he's back on his feet
+    tumbleDrag: 2.0,
+    rollPart: 0.78, // share of the tumble he rolls; the rest he lies in the snow
+    bounce: 0.22, // m he bounces off the snow per roll
     safePointInterval: 0.8, // s between saved safe points
   },
   flightCamera: {
-    distance: 7,
-    height: 1.8,
+    distance: 4.6,
+    height: 2.6, // high enough to look down on the open wings
     maxRollDeg: 15,
     fovMax: 88,
   },

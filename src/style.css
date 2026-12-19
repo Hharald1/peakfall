@@ -23,21 +23,22 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .title { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .title .pick { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.18em; margin-top: 0.2rem; }
 .title .pick .total { color: #ffd54a; margin-left: 0.6rem; letter-spacing: 0.05em; }
-.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: min(100%, 720px); pointer-events: auto; }
+.levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; width: min(100%, 800px); pointer-events: auto; }
 .card {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-  min-height: 62px; padding: 8px 10px 8px 44px; border: 1.5px solid rgba(255, 255, 255, 0.55); border-radius: 14px;
+  min-height: 60px; padding: 7px 6px 7px 33px; justify-content: center; border: 1.5px solid rgba(255, 255, 255, 0.55); border-radius: 14px;
   background: rgba(16, 28, 58, 0.55); color: #fff; font: inherit; cursor: pointer; touch-action: none;
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); text-shadow: none;
 }
 .card:active { transform: scale(0.97); background: rgba(242, 106, 27, 0.75); }
 .card .num {
-  position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 27px; height: 27px; border-radius: 50%;
+  position: absolute; left: 6px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; font-size: 0.8rem;
   background: #f26a1b; display: flex; align-items: center; justify-content: center; font-weight: 900; font-style: italic;
 }
-.card b { font-size: 1rem; font-weight: 900; font-style: italic; letter-spacing: 0.03em; }
-.card small { font-size: 0.68rem; opacity: 0.85; line-height: 1.15; }
-.card .meta { display: flex; gap: 0.6rem; font-size: 0.72rem; font-weight: 700; }
+.card b { font-size: 0.8rem; line-height: 1.1; font-weight: 900; font-style: italic; letter-spacing: 0.02em; }
+.card small { font-size: 0.62rem; opacity: 0.85; line-height: 1.15; }
+.card small:not(.lock) { display: none; } /* ten cards: no room for the blurb */
+.card .meta { display: flex; flex-wrap: wrap; gap: 0 0.4rem; font-size: 0.66rem; font-weight: 700; }
 .card .stars { color: rgba(255, 255, 255, 0.3); letter-spacing: 0.08em; }
 .card .stars i { color: #ffd54a; font-style: normal; }
 .card.locked { opacity: 0.55; cursor: default; border-style: dashed; }

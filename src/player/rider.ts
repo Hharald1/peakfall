@@ -96,6 +96,7 @@ export class Rider {
   rollTimer = 0;
   rollDir = 0;
   flightTime = 0;
+  private autoFlare = false; // the flare in use was the automatic one
   prox: ProximityResult = { distance: 99, tier: 'NONE', multiplier: 0, timeToImpact: Infinity };
   private lastDeployCliff = -1;
   // Tricks
@@ -394,6 +395,7 @@ export class Rider {
     this.flight.psi = this.heading + wrapAngle(this.flight.psi - this.heading);
     this.flight.velocity(this.vel);
     this.flareTimer = 0;
+    this.autoFlare = false;
     this.rollTimer = 0;
     this.flightTime = 0;
     const cliff = this.terrain.cliffsBetween(this.pos.z - 50, this.pos.z + 400).filter((c) => c.z0 >= this.pos.z).pop();
@@ -407,8 +409,11 @@ export class Rider {
     const t = this.terrain;
     this.tuck = input.hold;
     this.flightTime += dt;
-    if (input.flare && this.flareTimer <= 0) {
+    // Landing help: close to touchdown with no flare yet, the suit flares by itself.
+    const auto = f.autoTime > 0 && this.prox.timeToImpact < f.autoTime && this.clearance < 14;
+    if ((input.flare || auto) && this.flareTimer <= 0) {
       this.flareTimer = f.duration;
+      this.autoFlare = !input.flare;
       this.events.push({ type: 'flare' });
     }
     if (input.roll && this.rollTimer <= 0) {
@@ -423,10 +428,18 @@ export class Rider {
       // FLARE: the suit stops gliding; speed into the slope below settles to a soft touch,
       // and a little forward speed bleeds off. Too early and it runs out before the snow.
       this.flareTimer -= dt;
+      // He rounds out over the snow: down quickly while there's height, soft at the end.
+      // He also reads the ground a little ahead, so he lifts over a slope that rises in
+      // front instead of flying into it (but never dives after ground that falls away).
+      const k = 1 - Math.exp(-f.normalDamping * dt);
+      const sink = (h: number) => (h > 0 ? -(f.settleSpeed + f.sinkPerMeter * Math.max(0, h - 1)) : -2.5 * h);
       const n = t.normal(this.pos.x, this.pos.z, tmpN) as Vector3;
-      const vn = this.vel.dot(n);
-      const settle = -f.settleSpeed;
-      this.vel.addScaledVector(n, (settle - vn) * (1 - Math.exp(-f.normalDamping * dt)));
+      this.vel.addScaledVector(n, (sink(this.pos.y - t.height(this.pos.x, this.pos.z)) - this.vel.dot(n)) * k);
+      const ax = this.pos.x + this.vel.x * f.lookAhead;
+      const az = this.pos.z + this.vel.z * f.lookAhead;
+      const na = t.normal(ax, az, tmpN) as Vector3;
+      const short = sink(this.pos.y - t.height(ax, az)) - this.vel.dot(na);
+      if (short > 0) this.vel.addScaledVector(na, short * k);
       this.vel.multiplyScalar(1 - (f.speedLoss * dt) / f.duration);
       this.flight.fromVelocity(this.vel, true);
       this.flight.stallTimer = 0;
@@ -450,7 +463,8 @@ export class Rider {
     this.surface = this.terrain.surface(this.pos.x, this.pos.z);
     const a = approach(this.vel, n);
     // Flying into a wall is never a landing.
-    const grade = n.y < 0.45 ? 'BAIL' : gradeLanding(a.normalSpeed, a.angleDeg, this.surface);
+    let grade = n.y < 0.45 ? 'BAIL' : gradeLanding(a.normalSpeed, a.angleDeg, this.surface);
+    if (grade === 'PERFECT' && this.autoFlare) grade = 'CLEAN'; // PERFECT takes your own timing
     this.pos.y = ground;
     this.events.push({ type: 'land', impact: a.normalSpeed, surface: this.surface, grade, flightTime: this.flightTime });
     this.flareTimer = 0;

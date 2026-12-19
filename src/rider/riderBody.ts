@@ -264,27 +264,68 @@ export function buildRiderBody(rig: THREE.Object3D): RiderBody {
     ),
   );
 
-  // Wingsuit membranes (rig space, arms straight out): arm wings and a leg wing.
+  const membranes = buildWings();
+  rig.add(membranes);
+
+  return { board, pelvis, torso, head, pom, thighs, shins, upperArms, foreArms, membranes };
+}
+
+/**
+ * The wingsuit (rig space, arms straight out along ±Z): two big arm wings that run from
+ * the shoulder past the hand to a wingtip and down to the knee, and a tail wing from the
+ * hips to both ends of the board. Striped panels with a dark leading edge, so it reads
+ * as a wingsuit from far behind. Painted in the sheet's swatches, so suits recolour it.
+ */
+function buildWings(): THREE.Mesh {
   const sh = RIG.hipHeight + RIG.shoulderY;
   const hy = RIG.hipHeight - 0.03;
   const reach = RIG.shoulderHalf + RIG.upperArm + RIG.foreArm + RIG.hand * 0.5;
   const { x: fx, y: fy } = FLY_FEET;
-  const tris = [
-    [0, sh, -RIG.shoulderHalf], [0, sh, -reach], [0, hy, -RIG.hipHalf],
-    [0, sh, RIG.shoulderHalf], [0, sh, reach], [0, hy, RIG.hipHalf],
-    [0, hy, -RIG.hipHalf], [fx, fy, -RIG.footHalf], [fx, fy, RIG.footHalf],
-    [0, hy, -RIG.hipHalf], [fx, fy, RIG.footHalf], [0, hy, RIG.hipHalf],
-  ].flat();
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
-  geo.computeVertexNormals();
-  const membranes = new THREE.Mesh(
-    geo,
-    new THREE.MeshLambertMaterial({ color: COLORS.jacketLight, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
-  );
-  membranes.name = 'membranes';
-  membranes.visible = false;
-  rig.add(membranes);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  type P = [number, number, number];
+  const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const tri = (a: P, b: P, d: P, hex: number) => {
+    pos.push(...a, ...b, ...d);
+    c.setHex(hex);
+    for (let i = 0; i < 3; i++) col.push(c.r, c.g, c.b);
+  };
+  /** A wing between a leading edge (a0→a1) and a trailing edge (b0→b1), in spanwise stripes. */
+  const panel = (a0: P, a1: P, b0: P, b1: P, stripes: number[]) => {
+    const n = stripes.length;
+    for (let i = 0; i < n; i++) {
+      const p0 = lerp(a0, a1, i / n);
+      const p1 = lerp(a0, a1, (i + 1) / n);
+      const q0 = lerp(b0, b1, i / n);
+      const q1 = lerp(b0, b1, (i + 1) / n);
+      // Dark band along the leading edge, then the stripe.
+      const m0 = lerp(p0, q0, 0.14);
+      const m1 = lerp(p1, q1, 0.14);
+      tri(p0, p1, m0, SWATCH.navy);
+      tri(p1, m1, m0, SWATCH.navy);
+      tri(m0, m1, q0, stripes[i]);
+      tri(m1, q1, q0, stripes[i]);
+    }
+  };
+  const A = SWATCH.orange;
+  const B = SWATCH.cream;
+  for (const side of [-1, 1]) {
+    // Arm wing: shoulder → wingtip beyond the hand; trailing edge from the knee out to the tip.
+    // (Bigger than a real suit on purpose: from the chase camera it has to read as wings.)
+    panel([0.03, sh + 0.04, side * 0.1], [0.03, sh - 0.02, side * (reach + 0.85)], [fx * 0.9, fy + 0.05, side * 0.2], [-0.2, sh - 0.62, side * (reach + 0.6)], [A, B, A, B, A, B, A]);
+  }
+  // Tail wing: hips → the ends of the board held up behind the legs.
+  const tail = BOARD.halfL - 0.06;
+  panel([-0.02, hy, -0.16], [-0.02, hy, 0.16], [fx - 0.13, fy - 0.05, -tail], [fx - 0.13, fy - 0.05, tail], [B, A, B, A]);
 
-  return { board, pelvis, torso, head, pom, thighs, shins, upperArms, foreArms, membranes };
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const membranes = new THREE.Mesh(geo, selfLit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.3));
+  membranes.name = 'membranes';
+  membranes.castShadow = true;
+  membranes.visible = false;
+  return membranes;
 }
