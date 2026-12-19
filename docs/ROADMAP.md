@@ -54,10 +54,12 @@ Goal: ride → cliff → wings → fly → flare → land → ride, unbroken.
 **Playtest (Alfred):** are tricks easy to do? fun to chain? is the HUD readable while moving?
 
 ## M4 – First Tracks (vertical slice)
-- [ ] An authored line on a fixed seed: start gate, tutorial sections with contextual tips (steer, tuck, ollie, spin, grab, rail, cliff, wings, flare), finish line
-- [ ] Set pieces: big kicker, rail garden, first cliff with exit flags, canyon with six gold rings, ice arch ("thread the needle")
-- [ ] Run timer, results screen (score, best combo, longest flight, medal), instant restart, personal best saved
-- [ ] Three star challenges for the line
+- [x] Runs ("banor") with a level system: five mountains with their own seed, slope, forest, cliffs and time of day (`src/world/levels.ts`) plus endless Free Ride; finish gate; each finished run unlocks the next
+- [x] Results screen (score, three stars, new best), instant retry, next run, personal best and stars saved; pause button with resume / restart / runs
+- [ ] Start gate and tutorial sections with contextual tips (steer, tuck, ollie, spin, grab, rail, cliff, wings, flare) on First Tracks
+- [ ] Set pieces: big kicker, rail garden, canyon with six gold rings, ice arch ("thread the needle")
+- [ ] Run timer, best combo and longest flight on the results screen
+- [ ] Star challenges beyond score (e.g. "land a PERFECT flare", "no wipeouts")
 
 **Done when:** someone who has never seen the game learns it in a minute and wants "one more run".
 **Playtest (Alfred):** let a friend try it without explaining anything – where do they get stuck?

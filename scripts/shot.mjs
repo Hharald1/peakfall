@@ -10,7 +10,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const page = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 });
 page.on('console', (m) => m.type() === 'error' && console.log('ERR', m.text()));
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
-await page.goto('http://localhost:4180/peakfall/?autopilot&smoke');
+await page.goto('http://localhost:4180/peakfall/?autopilot&smoke' + (process.env.LEVEL ? '&level=' + process.env.LEVEL : ''));
 let t = 0;
 for (const spec of specs) {
   const [name, secs, tod, close] = spec.split(':');

@@ -129,6 +129,7 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     const lo = Math.max(0, near - 4);
     let offset = netBefore(lo);
     let canyon = 0;
+    let flat = 0; // 0..1 on the flatter run-out below a cliff
     let landing = false;
     for (let c = lo; c <= near; c++) {
       const cl = cliff(c);
@@ -146,9 +147,10 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
       const run = cf.runoutFlatten * Math.min(Math.max(0, d - cl.landEnd), cl.runEnd - cl.landEnd);
       offset += lip + wall + land + run;
       canyon = Math.max(canyon, smoothstep(cl.wallEnd, cl.landEnd, d) * (1 - smoothstep(cl.landEnd, cl.runEnd, d)));
+      flat = Math.max(flat, smoothstep(cl.landEnd - 20, cl.landEnd + 20, d) * (1 - smoothstep(cl.runEnd - 40, cl.runEnd, d)));
       if (d > cl.wallEnd * 0.6 && d < cl.landEnd + (cl.runEnd - cl.landEnd) * 0.3) landing = true;
     }
-    return { offset, canyon, landing };
+    return { offset, canyon, flat, landing };
   };
 
   // Created before baseHeight is called; it only needs baseHeight lazily (rail heights).
@@ -163,7 +165,9 @@ export function createTerrain(seed: number = tuning.world.seed): TerrainSampler 
     const rollAmp = w.rollAmplitude * (0.55 + 0.45 * valueNoise(0.5, z / 260, seed + 3));
     const rolls = rollAmp * Math.sin((TAU * z) / w.rollWavelength + ph.roll);
     const sideFade = 1 / (1 + t * t * 4); // rollers fade out on the walls
-    const flatFade = 1 - prof.canyon * 0.8; // calmer bumps on landing slopes
+    // Calmer bumps on landing slopes, and on the run-out, where the ground is too flat to
+    // carry big rolls (they'd turn into uphills you can get stuck in).
+    const flatFade = (1 - prof.canyon * 0.8) * (1 - prof.flat * 0.65);
     const bumps = w.bumpAmplitude * fbm(x / 14, z / 14, seed + 11, 3);
     const ridges = t > 0.3 ? 9 * fbm(x / 60, z / 60, seed + 5, 2) * Math.min(1, t - 0.3) : 0;
     const calm = 1 - course.calm(z);

@@ -23,14 +23,20 @@ import { SnowTrack } from './fx/snowTrack';
 import { Snowfall } from './fx/snowfall';
 import { Features } from './world/features';
 import { ScoreKeeper } from './tricks/scoreKeeper';
-import { fmt } from './ui/hud';
+import { fmt, type MenuAction } from './ui/hud';
+import { FREE_RIDE, LEVELS, applyLevel, finishDistance, loadProgress, recordRun, starsFor, type Level } from './world/levels';
+import { FinishGate } from './world/finish';
+import { save } from './core/save';
 
-type AppState = 'title' | 'run';
+type AppState = 'title' | 'run' | 'results';
+
+const START_Z = -8;
 
 export interface GameOptions {
   autopilot: boolean; // bot rides during the run (smoke test)
   smoke: boolean; // skip the title, deterministic-ish settings
   debug: boolean;
+  level?: string; // start straight in this run (id or 1-based number)
 }
 
 export class Game {
@@ -62,6 +68,10 @@ export class Game {
   private readonly debug = new DebugPanel();
   private readonly loop: FixedLoop;
   private state: AppState = 'title';
+  private level: Level = FREE_RIDE;
+  private finishAt = Infinity; // m from the start to the finish line
+  private gate: FinishGate | null = null;
+  private lastStars = 0;
   private paused = false;
   private time = 0;
   private runTime = 0; // s since the run started (drives the time of day)
@@ -85,6 +95,13 @@ export class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
+    // Which mountain: the smoke test rides the endless default one, a ?level= link starts
+    // that run, and the title screen shows the run played last.
+    const byParam = opts.level ? (LEVELS.find((l) => l.id === opts.level) ?? LEVELS[Number(opts.level) - 1]) : undefined;
+    const lastPlayed = LEVELS.find((l) => l.id === save.get('lastLevel', ''));
+    this.level = byParam ?? (opts.smoke || opts.autopilot ? FREE_RIDE : (lastPlayed ?? LEVELS[0]));
+    applyLevel(this.level);
+
     this.sky = new Sky(this.scene, tuning.world.viewDistance);
     this.scene.add(this.visual.object, this.particles.points, this.snowfall.points);
     this.buildWorld();
@@ -96,10 +113,24 @@ export class Game {
     this.input.onThreeFingerTap = () => this.debug.toggle();
     this.input.onKey = (code) => {
       if (code === 'F1' || code === 'Backquote') this.debug.toggle();
-      if (code === 'KeyR' && this.state === 'run') this.startRun();
+      if (code === 'KeyR' && this.state !== 'title') this.onMenu('retry');
+      if (code === 'Escape' && this.state === 'run') this.onMenu(this.paused ? 'resume' : 'pause');
+      if (code === 'Enter' && this.state === 'results') this.onMenu('next');
+      // Title screen: number keys pick a run (if it's open), Enter plays the one shown.
+      if (this.state === 'title') {
+        const n = /^Digit([1-9])$/.exec(code);
+        const pick = code === 'Enter' ? this.level : n ? (LEVELS[Number(n[1]) - 1] ?? FREE_RIDE) : null;
+        if (pick) this.hud.pickIfOpen(pick.id);
+      }
     };
     this.input.onStick = (ox, oy, x, y) => this.hud.setStick(ox, oy, x, y, this.rider?.mode === 'riding');
     this.hud.onWings = () => this.input.pressWings();
+    this.hud.setLevels(loadProgress());
+    this.hud.onPickLevel = (id) => {
+      const level = id === FREE_RIDE.id ? FREE_RIDE : LEVELS.find((l) => l.id === id);
+      if (level) this.playLevel(level);
+    };
+    this.hud.onMenu = (action) => this.onMenu(action);
     this.debug.onWorldChange = () => {
       this.buildWorld();
       this.startRun(this.state === 'title');
@@ -119,7 +150,7 @@ export class Game {
     this.resize();
 
     if (opts.debug) this.debug.toggle();
-    if (opts.smoke || opts.autopilot) {
+    if (opts.smoke || opts.autopilot || byParam) {
       this.state = 'run';
       this.hud.showTitle(false);
     }
@@ -131,6 +162,13 @@ export class Game {
     if (this.features) this.scene.remove(this.features.group);
     if (this.flightFx) this.scene.remove(this.flightFx.marker.object);
     this.terrain = createTerrain(tuning.world.seed);
+    if (this.gate) {
+      this.scene.remove(this.gate.group);
+      this.gate.dispose();
+      this.gate = null;
+    }
+    this.finishAt = finishDistance(this.level, this.terrain, START_Z);
+    if (isFinite(this.finishAt)) this.scene.add((this.gate = new FinishGate(this.terrain, START_Z - this.finishAt)).group);
     this.streamer = new TerrainStreamer(this.terrain, tuning.world.seed);
     this.scene.add(this.streamer.group);
     this.rider = new Rider(this.terrain, this.streamer.colliders);
@@ -179,6 +217,9 @@ export class Game {
       speedKmh: this.rider.speed * 3.6,
       distance: this.rider.distance,
       crashes: this.rider.crashes,
+      level: this.level.id,
+      finishAt: this.finishAt,
+      stars: this.lastStars,
       fps: this.debug.stats.fps,
       calls: this.debug.stats.calls,
       triangles: this.debug.stats.triangles,
@@ -188,7 +229,7 @@ export class Game {
   private startRun(titleMode = false): void {
     this.score = new ScoreKeeper();
     this.runTime = 0;
-    this.rider.reset(-8, titleMode ? 10 : 8);
+    this.rider.reset(START_Z, titleMode ? 10 : 8);
     this.track.clear();
     this.animator.reset();
     this.streamer.update(this.rider.pos.x, this.rider.pos.z, Infinity);
@@ -201,13 +242,80 @@ export class Game {
       this.setPaused(false);
       return;
     }
-    if (this.state === 'title') {
-      this.state = 'run';
-      this.hud.showTitle(false);
-      this.startRun();
-      this.audio.start();
+  }
+
+  /** Load a run's mountain and drop in. */
+  private playLevel(level: Level): void {
+    this.audio.unlock();
+    this.audio.start();
+    if (level !== this.level) {
+      this.level = level;
+      applyLevel(level);
+      this.buildWorld();
+    }
+    save.set('lastLevel', level.id);
+    this.beginRun();
+  }
+
+  private beginRun(): void {
+    this.state = 'run';
+    this.hud.showResults(null);
+    this.hud.showTitle(false);
+    this.setPaused(false);
+    this.startRun();
+  }
+
+  private onMenu(action: MenuAction): void {
+    this.audio.unlock();
+    switch (action) {
+      case 'pause':
+        if (this.state === 'run') this.setPaused(true);
+        break;
+      case 'resume':
+        this.setPaused(false);
+        break;
+      case 'retry':
+      case 'restart':
+        this.beginRun();
+        break;
+      case 'next': {
+        const next = LEVELS[LEVELS.indexOf(this.level) + 1];
+        if (next) this.playLevel(next);
+        else this.beginRun();
+        break;
+      }
+      case 'levels':
+        this.state = 'title';
+        this.hud.setLevels(loadProgress());
+        this.hud.showResults(null);
+        this.hud.showTitle(true);
+        this.setPaused(false);
+        this.startRun(true);
+        break;
     }
   }
+
+  /** Crossed the finish line: bank the combo, count the stars, save, show the results. */
+  private finish(): void {
+    const level = this.level;
+    this.score.combo.bank();
+    this.handleScore();
+    const score = this.score.combo.banked;
+    const stars = starsFor(level, score);
+    const before = loadProgress();
+    const first = (before.stars[level.id] ?? 0) === 0;
+    const { progress, newBest } = recordRun(level, score, stars);
+    const index = LEVELS.indexOf(level);
+    const next = LEVELS[index + 1];
+    const unlocked = first ? [next?.name, index === 0 ? FREE_RIDE.name : ''].filter(Boolean).join(' + ') : '';
+    this.lastStars = stars;
+    this.state = 'results';
+    this.hud.showResults({ level, score, stars, best: progress.best[level.id] ?? score, newBest, hasNext: !!next, unlocked });
+    this.audio.perfect();
+    this.slowMo(0.3, 1.2);
+  }
+
+
 
   private setPaused(p: boolean): void {
     if (p === this.paused) return;
@@ -219,7 +327,7 @@ export class Game {
   }
 
   private step(dt: number): void {
-    const bot = this.state === 'title' || this.opts.autopilot;
+    const bot = this.state !== 'run' || this.opts.autopilot;
     let input: RiderInput;
     if (bot) {
       input = this.autopilot.input(this.rider, dt);
@@ -249,6 +357,7 @@ export class Game {
     this.handleEvents();
     this.time += dt;
     this.runTime += dt;
+    if (this.state === 'run' && this.rider.distance >= this.finishAt) this.finish();
   }
 
   private handleScore(): void {
@@ -376,7 +485,7 @@ export class Game {
     // Scrape: loud when the board slides, a soft hiss from a clean carve.
     this.audio.update(speed, Math.max(Math.min(1, r.edge.skid / 3), 0.4 * Math.min(1, r.carve / 20)), r.mode === 'riding', r.surface === 'ice');
 
-    if (this.state === 'run') this.hud.setStats(speed, r.distance);
+    if (this.state === 'run') this.hud.setStats(speed, r.distance, this.finishAt);
     const c = this.score.combo;
     this.hud.setScore(c.banked, c.pot, c.multiplier, c.timer / tuning.score.comboTime, this.state === 'run');
     this.hud.setBalance(this.state === 'run' && r.mode === 'grinding', r.grind.balance);

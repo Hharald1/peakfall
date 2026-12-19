@@ -12,6 +12,7 @@ const game = new Game(app, {
   autopilot: params.has('autopilot'),
   smoke,
   debug: params.has('debug'),
+  level: params.get('level') ?? undefined,
 });
 game.start();
 

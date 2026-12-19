@@ -48,6 +48,8 @@ export const tuning = {
     leanSmoothTime: 0.18, // s for the bank to follow the stick (higher = softer, flowier edge changes)
     minSpeedForGrip: 3.0, // below this the board swings toward the fall line
     respawnSpeed: 12, // m/s after a crash
+    skateBelow: 3.5, // m/s: slower than this (and not braking) he pushes himself along the course
+    skateAccel: 4.5, // m/s² of that push at a standstill
   },
   carving: {
     // Real carving: the edge holds the turn without costing speed; a board that slides

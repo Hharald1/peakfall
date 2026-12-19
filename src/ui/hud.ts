@@ -5,6 +5,9 @@ import { tuning } from '../config/tuning';
 import { STEER_RANGE_PX } from '../input/input';
 import type { LandingGrade } from '../player/landing';
 import type { ProximityTier } from '../player/proximity';
+import { FREE_RIDE, LEVELS, freeRideUnlocked, isUnlocked, totalStars, type Level, type Progress } from '../world/levels';
+
+export type MenuAction = 'next' | 'retry' | 'levels' | 'resume' | 'restart' | 'pause';
 
 export interface FlightHud {
   flying: boolean;
@@ -38,6 +41,12 @@ export class Hud {
   private gradeTimer = 0;
   private touch: boolean;
   onWings: (() => void) | null = null;
+  onPickLevel: ((id: string) => void) | null = null;
+  onMenu: ((action: MenuAction) => void) | null = null;
+  private levelsEl!: HTMLElement;
+  private resultsEl!: HTMLElement;
+  private pauseBtn!: HTMLElement;
+  private distUnit!: HTMLElement;
   private scoreEl!: HTMLElement;
   private scoreV!: HTMLElement;
   private comboEl!: HTMLElement;
@@ -60,7 +69,8 @@ export class Hud {
       <div class="title">
         <h1>${strings.title}</h1>
         <p class="tag">${strings.tagline}</p>
-        <p class="tap">${strings.tapToDrop}</p>
+        <p class="pick">${strings.pickLevel} <span class="total"></span></p>
+        <div class="levels"></div>
         <p class="hint">${touch ? strings.hintTouch : strings.hintKeys}</p>
       </div>
       <div class="hud hidden">
@@ -79,7 +89,28 @@ export class Hud {
       <div class="hint-flare hidden">${touch ? strings.flareHint : strings.flareHintKeys}</div>
       <button class="wings hidden">${strings.wings}</button>
       <div class="stick hidden"><div class="knob"></div></div>
-      <div class="paused hidden">${strings.paused}</div>
+      <button class="pause-btn hidden" aria-label="Pause"><i></i><i></i></button>
+      <div class="paused hidden">
+        <p>${strings.paused}</p>
+        <div class="row">
+          <button data-act="resume" class="primary">${strings.resume}</button>
+          <button data-act="restart">${strings.restart}</button>
+          <button data-act="levels">${strings.levels}</button>
+        </div>
+      </div>
+      <div class="results hidden">
+        <h2>${strings.finish}</h2>
+        <p class="name"></p>
+        <div class="bigstars"><i>★</i><i>★</i><i>★</i></div>
+        <p class="total"><span class="v">0</span> <small class="best"></small></p>
+        <p class="goals"></p>
+        <p class="unlock"></p>
+        <div class="row">
+          <button data-act="next" class="primary">${strings.next}</button>
+          <button data-act="retry">${strings.retry}</button>
+          <button data-act="levels">${strings.levels}</button>
+        </div>
+      </div>
       <div class="rotate"><div class="phone"></div><p>${strings.rotate}</p></div>
     `;
     parent.appendChild(this.root);
@@ -110,6 +141,27 @@ export class Hud {
     this.balanceEl = q('.balance');
     this.balanceDot = q('.balance i');
     this.proxBar = q('.flight .prox i');
+    this.levelsEl = q('.levels');
+    this.resultsEl = q('.results');
+    this.pauseBtn = q('.pause-btn');
+    this.distUnit = q('.dist small');
+    // Buttons act on pointerdown (no 300 ms wait on phones) and never reach the game canvas.
+    const press = (el: HTMLElement, fn: (target: HTMLElement) => void) =>
+      el.addEventListener('pointerdown', (e) => {
+        const b = (e.target as HTMLElement).closest('button');
+        if (!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        fn(b as HTMLElement);
+      });
+    press(this.levelsEl, (b) => {
+      if (!b.classList.contains('locked')) this.onPickLevel?.(b.dataset.id!);
+    });
+    press(this.resultsEl, (b) => this.onMenu?.(b.dataset.act as MenuAction));
+    press(this.paused, (b) => this.onMenu?.(b.dataset.act as MenuAction));
+    press(this.root, (b) => {
+      if (b === this.pauseBtn) this.onMenu?.('pause');
+    });
     this.wingsBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -177,15 +229,64 @@ export class Hud {
   showTitle(show: boolean): void {
     this.title.classList.toggle('hidden', !show);
     this.hud.classList.toggle('hidden', show);
+    this.pauseBtn.classList.toggle('hidden', show);
+  }
+
+  /** Fill the run picker on the title screen from the saved progress. */
+  setLevels(progress: Progress): void {
+    const stars = (n: number) => `<i>${'★'.repeat(n)}</i>${'★'.repeat(3 - n)}`;
+    const card = (l: Level, i: number, open: boolean, lockText: string) => {
+      const n = progress.stars[l.id] ?? 0;
+      const best = progress.best[l.id];
+      const endless = !isFinite(l.length);
+      const info = !open
+        ? `<small class="lock">${lockText}</small>`
+        : `<small>${l.blurb}</small><span class="meta">${endless ? '' : `<span class="stars">${stars(n)}</span>`}${best !== undefined ? `<span>${strings.best} ${fmt(best)}</span>` : ''}</span>`;
+      return `<button class="card${open ? '' : ' locked'}" data-id="${l.id}"><span class="num">${endless ? '∞' : i + 1}</span><b>${l.name}</b>${info}</button>`;
+    };
+    this.levelsEl.innerHTML =
+      LEVELS.map((l, i) => card(l, i, isUnlocked(i, progress), strings.locked)).join('') +
+      card(FREE_RIDE, LEVELS.length, freeRideUnlocked(progress), strings.lockedFree);
+    (this.title.querySelector('.pick .total') as HTMLElement).textContent = `★ ${totalStars(progress)} / ${LEVELS.length * 3}`;
+  }
+
+  /** Pick a run by id as if its card was tapped (keyboard). */
+  pickIfOpen(id: string): void {
+    const card = this.levelsEl.querySelector(`[data-id="${id}"]`);
+    if (card && !card.classList.contains('locked')) this.onPickLevel?.(id);
+  }
+
+  /** The end-of-run panel. `unlocked` names what this run opened (or ''). */
+  showResults(r: { level: Level; score: number; stars: number; best: number; newBest: boolean; hasNext: boolean; unlocked: string } | null): void {
+    this.resultsEl.classList.toggle('hidden', !r);
+    this.pauseBtn.classList.toggle('hidden', !!r || !this.title.classList.contains('hidden'));
+    if (!r) return;
+    const q = (s: string) => this.resultsEl.querySelector(s) as HTMLElement;
+    q('.name').textContent = r.level.name;
+    this.resultsEl.querySelectorAll('.bigstars i').forEach((el, i) => {
+      el.className = i < r.stars ? 'on' : '';
+      (el as HTMLElement).style.animationDelay = `${0.25 + i * 0.3}s`;
+    });
+    q('.total .v').textContent = fmt(Math.round(r.score));
+    q('.best').textContent = r.newBest ? strings.newBest : `${strings.best} ${fmt(r.best)}`;
+    q('.best').classList.toggle('new', r.newBest);
+    q('.goals').textContent = `★★ ${fmt(r.level.stars[0])}   ★★★ ${fmt(r.level.stars[1])}`;
+    q('.unlock').textContent = r.unlocked ? `${strings.unlocked} ${r.unlocked}` : '';
+    q('[data-act="next"]').classList.toggle('hidden', !r.hasNext);
+    q('[data-act="retry"]').classList.toggle('primary', !r.hasNext);
   }
 
   showPaused(show: boolean): void {
     this.paused.classList.toggle('hidden', !show);
   }
 
-  setStats(speedMs: number, distance: number): void {
+  /** Speed and distance; with a finish line it counts down the metres left. */
+  setStats(speedMs: number, distance: number, finish = Infinity): void {
     this.speedEl.textContent = String(Math.round(speedMs * 3.6));
-    this.distEl.textContent = String(Math.round(distance));
+    const left = isFinite(finish);
+    this.distEl.textContent = String(Math.max(0, Math.round(left ? finish - distance : distance)));
+    const unit = left ? strings.toGo : strings.distance;
+    if (this.distUnit.textContent !== unit) this.distUnit.textContent = unit;
   }
 
   flash(text: string, seconds = 1.2): void {
