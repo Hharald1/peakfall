@@ -212,3 +212,54 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .balance i.danger { background: #ff5a3c; }
 .flight .prox { width: 110px; height: 6px; margin-top: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
 .flight .prox i { display: block; height: 100%; background: linear-gradient(90deg, #d8f1ff, #ffd54a, #ff5a3c); transform-origin: left; transform: scaleX(0); }
+
+/* --- Rider level and gear --- */
+.riderbar { display: flex; align-items: center; gap: 0.6rem; font-weight: 900; font-style: italic; font-size: 0.85rem; pointer-events: auto; }
+.riderbar .lvl { letter-spacing: 0.08em; }
+.xpbar { display: inline-block; width: 130px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.xpbar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd54a, #ff9a3c); transform-origin: left; transform: scaleX(0); transition: transform 0.9s ease-out 0.5s; }
+.riderbar .xptext { font-size: 0.72rem; opacity: 0.9; font-style: normal; font-weight: 700; }
+.gear-btn {
+  padding: 0.3rem 0.9rem; border-radius: 999px; border: none; background: #f26a1b; color: #fff;
+  font: 900 italic 0.85rem system-ui, -apple-system, sans-serif; letter-spacing: 0.1em; cursor: pointer; touch-action: none;
+}
+.title.behind { background: none; }
+.title.behind > * { visibility: hidden; }
+.gear {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 6px; z-index: 4;
+  padding: 10px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, rgba(10, 20, 40, 0), rgba(10, 20, 40, 0.75) 30%);
+}
+.gear-row { display: flex; align-items: center; gap: 10px; }
+.gear-row > b { width: 4.2rem; font-size: 0.75rem; font-style: italic; letter-spacing: 0.12em; text-align: right; }
+.gear .items { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; flex: 1; pointer-events: auto; }
+.gear .item {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px; border-radius: 12px; min-height: 58px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35); background: rgba(16, 28, 58, 0.55); color: #fff; font: inherit; cursor: pointer; touch-action: none;
+}
+.gear .item i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); pointer-events: none; }
+.gear .item span { font-size: 0.66rem; font-weight: 800; line-height: 1; pointer-events: none; }
+.gear .item small { font-size: 0.58rem; opacity: 0.85; line-height: 1; pointer-events: none; }
+.gear .item.on { border-color: #ffd54a; background: rgba(242, 106, 27, 0.55); box-shadow: 0 0 10px rgba(255, 213, 74, 0.5); }
+.gear .item.locked { opacity: 0.5; cursor: default; border-style: dashed; }
+.gear .item.locked i { filter: grayscale(0.8); }
+.gear .row { margin-top: 2px; }
+.gear .row button { padding: 0.4rem 1.4rem; }
+.xpline { display: flex; align-items: center; gap: 0.6rem; font-weight: 900; font-style: italic; font-size: 0.9rem; }
+.xpline .gain { color: #ffd54a; }
+.results .levelup { font-size: 0.95rem; font-weight: 900; color: #ffd54a; min-height: 1.1rem; }
+.results { gap: 0.2rem; }
+.results .unlock { min-height: 0; }
+
+/* --- Sound on/off --- */
+.sound-btn {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); z-index: 7;
+  width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.6); background: rgba(16, 28, 58, 0.35);
+  display: flex; align-items: center; justify-content: center; pointer-events: auto; cursor: pointer; touch-action: none; padding: 0;
+}
+.sound-btn.in-run { top: calc(max(12px, env(safe-area-inset-top)) + 3.1rem); right: calc(max(16px, env(safe-area-inset-right)) + 46px); }
+.sound-btn svg { pointer-events: none; }
+.sound-btn .cross { display: none; }
+.sound-btn.off { background: rgba(255, 92, 92, 0.55); }
+.sound-btn.off .waves { display: none; }
+.sound-btn.off .cross { display: inline; }

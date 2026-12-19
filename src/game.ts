@@ -27,6 +27,7 @@ import { fmt, type MenuAction } from './ui/hud';
 import { FREE_RIDE, LEVELS, applyLevel, finishDistance, loadProgress, recordRun, starsFor, type Level } from './world/levels';
 import { FinishGate } from './world/finish';
 import { save } from './core/save';
+import { BOARDS, SUITS, findGear, levelFor, loadProfile, saveProfile, unlockedBetween, xpForRun, type Profile } from './core/profile';
 
 type AppState = 'title' | 'run' | 'results';
 
@@ -72,6 +73,9 @@ export class Game {
   private finishAt = Infinity; // m from the start to the finish line
   private gate: FinishGate | null = null;
   private lastStars = 0;
+  private profile: Profile = loadProfile();
+  private soundOn = save.get<boolean>('sound', true) !== false;
+  private xpPaid = false; // this run's XP has been handed out
   private paused = false;
   private time = 0;
   private runTime = 0; // s since the run started (drives the time of day)
@@ -131,6 +135,27 @@ export class Game {
       if (level) this.playLevel(level);
     };
     this.hud.onMenu = (action) => this.onMenu(action);
+    this.audio.setEnabled(this.soundOn);
+    this.hud.setSound(this.soundOn);
+    this.hud.onSound = () => {
+      this.soundOn = !this.soundOn;
+      save.set('sound', this.soundOn);
+      this.audio.unlock();
+      this.audio.setEnabled(this.soundOn);
+      this.hud.setSound(this.soundOn);
+    };
+    // With the gear picker open the picture slides up, so the rider stands clear of it.
+    this.hud.onGear = (open) => {
+      const cam = this.camRig.camera;
+      if (open) cam.setViewOffset(this.viewW, this.viewH, 0, this.viewH * 0.24, this.viewW, this.viewH);
+      else cam.clearViewOffset();
+    };
+    this.hud.onEquip = (kind, id) => {
+      this.profile[kind] = id;
+      saveProfile(this.profile);
+      this.wearGear();
+    };
+    this.wearGear();
     this.debug.onWorldChange = () => {
       this.buildWorld();
       this.startRun(this.state === 'title');
@@ -228,6 +253,7 @@ export class Game {
 
   private startRun(titleMode = false): void {
     this.score = new ScoreKeeper();
+    this.xpPaid = false;
     this.runTime = 0;
     this.rider.reset(START_Z, titleMode ? 10 : 8);
     this.track.clear();
@@ -242,6 +268,25 @@ export class Game {
       this.setPaused(false);
       return;
     }
+  }
+
+  /** Put the chosen suit and board on the rider and refresh the gear lists. */
+  private wearGear(): void {
+    this.visual.setGear(findGear(SUITS, this.profile.suit).palette, findGear(BOARDS, this.profile.board).palette);
+    this.hud.setProfile(this.profile);
+  }
+
+  /** Hand out XP for the run so far (once per run). Returns what it gave and what it opened. */
+  private payXp(stars: number): { xp: number; gear: string } {
+    if (this.xpPaid || this.opts.smoke) return { xp: 0, gear: '' };
+    this.xpPaid = true;
+    const xp = xpForRun(this.score.combo.banked, this.rider.distance, stars);
+    const before = levelFor(this.profile.xp).level;
+    this.profile.xp += xp;
+    saveProfile(this.profile);
+    const gear = unlockedBetween(before, levelFor(this.profile.xp).level).map((g) => g.name).join(', ');
+    this.hud.setProfile(this.profile);
+    return { xp, gear };
   }
 
   /** Load a run's mountain and drop in. */
@@ -276,6 +321,7 @@ export class Game {
         break;
       case 'retry':
       case 'restart':
+        this.leaveRun();
         this.beginRun();
         break;
       case 'next': {
@@ -285,6 +331,7 @@ export class Game {
         break;
       }
       case 'levels':
+        this.leaveRun();
         this.state = 'title';
         this.hud.setLevels(loadProgress());
         this.hud.showResults(null);
@@ -293,6 +340,13 @@ export class Game {
         this.startRun(true);
         break;
     }
+  }
+
+  /** Leaving a run before the finish (restart, back to the runs): the metres and points still count. */
+  private leaveRun(): void {
+    if (this.state !== 'run') return;
+    const { xp, gear } = this.payXp(0);
+    if (xp > 0) this.hud.flash(gear ? `${strings.levelUp} ${gear}` : `+${fmt(xp)} ${strings.xp}`, gear ? 3 : 1.5);
   }
 
   /** Crossed the finish line: bank the combo, count the stars, save, show the results. */
@@ -309,8 +363,9 @@ export class Game {
     const next = LEVELS[index + 1];
     const unlocked = first ? [next?.name, index === 0 ? FREE_RIDE.name : ''].filter(Boolean).join(' + ') : '';
     this.lastStars = stars;
+    const paid = this.payXp(stars);
     this.state = 'results';
-    this.hud.showResults({ level, score, stars, best: progress.best[level.id] ?? score, newBest, hasNext: !!next, unlocked });
+    this.hud.showResults({ level, score, stars, best: progress.best[level.id] ?? score, newBest, hasNext: !!next, unlocked, xp: paid.xp, xpTotal: this.profile.xp, gear: paid.gear });
     this.audio.perfect();
     this.slowMo(0.3, 1.2);
   }
