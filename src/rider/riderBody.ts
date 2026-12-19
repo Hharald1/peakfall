@@ -1,23 +1,38 @@
-// Meshes for the rider: rounded low-poly shapes in Alfred's colors, merged per
-// body part (one shared vertex-colored material). PrimitiveRider poses them.
+// Meshes for the rider, built in code after Alfred's model sheet: beanie with a pompom,
+// big goggles, teal puffer jacket with a hood, baggy cargo pants, mittens, chunky boots
+// and a board with bindings. Faceted low-poly shapes, merged per body part (one shared
+// vertex-coloured material). PrimitiveRider poses them; the skeleton (RIG) is unchanged.
 //
 // Rig space: the rider faces +X (toes), the board runs along Z (nose at −Z when
 // riding regular), board bottom at y = 0. Limb bones hang down (−Y) from their joint.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BOARD, buildDeck } from './boardDeck';
+import { ball, band, box, lathe, limb, mixHex, part, selfLit, SWATCH, type Geo } from './riderParts';
 
 const COLORS = {
-  jacket: 0xf26a1b,
-  grey: 0x8a8f99,
-  pants: 0x3a3d44,
-  beanie: 0x1e2026,
-  goggles: 0xff8a2a,
-  skin: 0xe8b894,
-  board: 0x2a6fdb,
-  boardArt: 0xffffff,
-  boots: 0x23262c,
-  binding: 0x14161a,
+  jacket: SWATCH.tealDark,
+  jacketLight: SWATCH.teal,
+  stripe: SWATCH.cream,
+  trim: SWATCH.orange, // zip, pocket flaps, straps, neck gaiter and scarf
+  pants: SWATCH.navy,
+  pocket: mixHex(SWATCH.navy, SWATCH.grey, 0.45),
+  mittens: SWATCH.yellow,
+  beanie: SWATCH.coral,
+  beanieCuff: SWATCH.red,
+  pompom: SWATCH.yellow,
+  goggleFrame: SWATCH.cream,
+  lens: SWATCH.orange,
+  lensShine: mixHex(SWATCH.yellow, SWATCH.cream, 0.25),
+  strap: SWATCH.navy,
+  skin: SWATCH.skin,
+  mouth: mixHex(SWATCH.red, SWATCH.hair, 0.4),
+  hair: SWATCH.hair,
+  boots: SWATCH.navy,
+  bootCuff: SWATCH.grey,
+  sole: SWATCH.cream,
+  binding: mixHex(SWATCH.navy, 0x000000, 0.35),
 };
 
 /** Body proportions (m). */
@@ -40,77 +55,158 @@ export const RIG = {
 /** Feet in the wingsuit pose (knees bent, board up behind): the leg wing ends there. */
 export const FLY_FEET = { x: -0.29, y: 0.44 };
 
+/** Where the pompom sits on the beanie (head space). */
+export const POM_REST = new THREE.Vector3(-0.047, 0.458, 0);
+/** Where the scarf tails leave the neck (torso space) and the way they point at rest. */
+export const SCARF_ROOT = new THREE.Vector3(-0.2, 0.7, 0);
+
 export interface RiderBody {
   board: THREE.Group;
   pelvis: THREE.Group;
   torso: THREE.Group; // origin at the waist; holds the head
   head: THREE.Group;
+  pom: THREE.Mesh; // pompom, child of the head (wobbles)
   thighs: THREE.Mesh[]; // [nose-side leg, tail-side leg] in regular stance
   shins: THREE.Mesh[];
   upperArms: THREE.Mesh[];
-  foreArms: THREE.Mesh[]; // forearm + glove
+  foreArms: THREE.Mesh[]; // forearm + mitten
   membranes: THREE.Mesh; // wingsuit wings (hidden while riding)
 }
 
-/** A colored shape for merging into one mesh. */
-function part(geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, ry = 0): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  g.deleteAttribute('uv');
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  const c = new THREE.Color(color);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return g;
+/** Turn a finished group of parts around Y and move it (a boot on its binding, say). */
+function place(parts: Geo[], x: number, y: number, z: number, ry: number): Geo[] {
+  return parts.map((g) => g.rotateY(ry).translate(x, y, z));
 }
 
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const ball = (r: number, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 10, 8).scale(sx, sy, sz);
-/** A rounded limb hanging down from its joint, `len` long. */
-const limb = (rTop: number, rBottom: number, len: number, color: number): THREE.BufferGeometry[] => [
-  part(new THREE.CylinderGeometry(rTop, rBottom, len, 9, 1, true), color, 0, -len / 2, 0),
-  part(ball(rTop), color, 0, 0, 0),
-  part(ball(rBottom), color, 0, -len, 0),
+// Jacket outline, waist to collar: [radius, height above the waist]. The dip is the quilt seam.
+const JACKET: [number, number][] = [
+  [0.215, -0.02], [0.24, 0.04], [0.244, 0.13], [0.228, 0.215], [0.24, 0.3], [0.234, 0.4], [0.205, 0.475], [0.15, 0.53], [0.1, 0.56], [0, 0.565],
 ];
+const JACKET_DEEP = 0.84;
+const JACKET_WIDE = 1.06;
 
-/** Snowboard outline with round, slightly raised nose and tail. */
-function boardShape(): THREE.BufferGeometry {
-  const halfW = 0.15;
-  const halfL = 0.775;
-  const waist = 0.02; // sidecut: narrower in the middle
-  const shape = new THREE.Shape();
-  const pts: [number, number][] = [];
-  const steps = 10;
-  for (let i = 0; i <= steps; i++) {
-    const a = -Math.PI / 2 + (Math.PI * i) / steps; // nose arc (toward +y of the shape)
-    pts.push([Math.sin(a) * halfW, halfL - halfW + Math.cos(a) * halfW]);
-  }
-  pts.push([halfW - waist, 0]);
-  for (let i = 0; i <= steps; i++) {
-    const a = Math.PI / 2 + (Math.PI * i) / steps;
-    pts.push([Math.sin(a) * halfW, -(halfL - halfW) + Math.cos(a) * halfW]);
-  }
-  pts.push([-(halfW - waist), 0]);
-  shape.moveTo(pts[0][0], pts[0][1]);
-  for (const [x, y] of pts.slice(1)) shape.lineTo(x, y);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.035, bevelEnabled: false });
-  geo.rotateX(-Math.PI / 2); // lie flat: thickness along +Y
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const tip = Math.max(0, (Math.abs(pos.getZ(i)) - 0.52) / 0.255);
-    pos.setY(i, pos.getY(i) + 0.075 * tip * tip);
-  }
-  geo.computeVertexNormals();
-  return geo;
+/** A boot strapped into its binding. Local space: toes toward +X, standing on the deck. */
+function bootAndBinding(): Geo[] {
+  const top = BOARD.thick;
+  const tilt = (g: Geo, a: number) => g.rotateZ(a);
+  const strap = (x: number, y: number, len: number, lean: number): Geo[] => [
+    part(tilt(box(len, 0.022, 0.196), lean), COLORS.trim, x, y, 0),
+    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, 0.094),
+    part(box(0.036, y - top - 0.02, 0.014), COLORS.binding, x - 0.012, (y + top) / 2 + 0.01, -0.094),
+  ];
+  return [
+    // Binding: base plate, highback behind the heel, two straps.
+    part(box(0.275, 0.022, 0.2), COLORS.binding, 0, top + 0.011, 0),
+    part(tilt(box(0.028, 0.2, 0.15), -0.14), COLORS.binding, -0.158, top + 0.125, 0),
+    part(tilt(box(0.03, 0.05, 0.19), -0.14), COLORS.binding, -0.15, top + 0.05, 0),
+    ...strap(0.0, top + 0.158, 0.06, -0.55),
+    ...strap(0.105, top + 0.118, 0.05, -0.3),
+    // Boot: pale sole, rounded toe, heel block, a shaft leaning forward, strap round the cuff.
+    part(box(0.3, 0.03, 0.128), COLORS.sole, 0.0, top + 0.037, 0),
+    part(ball(0.07, 1.3, 0.78, 0.9), COLORS.boots, 0.07, top + 0.098, 0),
+    part(box(0.17, 0.1, 0.126), COLORS.boots, -0.045, top + 0.1, 0),
+    part(tilt(new THREE.CylinderGeometry(0.07, 0.078, 0.17, 8), -0.22), COLORS.boots, -0.02, top + 0.2, 0),
+    part(tilt(new THREE.CylinderGeometry(0.076, 0.079, 0.032, 8, 1, true), -0.22), COLORS.trim, -0.012, top + 0.236, 0),
+    part(tilt(new THREE.CylinderGeometry(0.073, 0.074, 0.03, 8), -0.22), COLORS.bootCuff, 0.0, top + 0.285, 0),
+  ];
+}
+
+/** Baggy cargo-pant thigh; the pocket with its orange flap sits on the outside (`side`: −1 / +1). */
+function thighParts(side: number): Geo[] {
+  const a = 0.5; // pocket turned a little toward the front
+  const r = 0.118;
+  const on = (g: Geo, color: number, y: number, out: number, along = 0) =>
+    part(g, color, (r + out) * Math.sin(a) + along * Math.cos(a), y, side * ((r + out) * Math.cos(a) - along * Math.sin(a)), side * a);
+  return [
+    ...limb(0.13, 0.126, RIG.thigh, COLORS.pants),
+    on(box(0.13, 0.15, 0.034), COLORS.pocket, -0.235, 0),
+    on(box(0.138, 0.04, 0.04), COLORS.trim, -0.15, 0.003),
+    on(box(0.022, 0.11, 0.04), COLORS.trim, -0.225, 0.001, 0.058), // trim down the front edge
+  ];
+}
+
+/** Pant leg from the knee down: wide, then gathered over the boot. */
+function shinParts(): Geo[] {
+  return [
+    part(ball(0.126), COLORS.pants),
+    part(lathe([[0.1, -0.34], [0.146, -0.28], [0.142, -0.14], [0.126, 0]], 8), COLORS.pants),
+  ];
+}
+
+function headParts(): Geo[] {
+  const cx = 0.012; // head centre (head space: origin at the neck)
+  const cy = 0.165;
+  const tilt = 0.2; // the beanie slouches back on the head
+  const onHead = (g: Geo, color: number, lean = 0) => part(g.rotateZ(lean), color, cx, cy, 0);
+  // A patch of a ring round the head between two angles (0 = straight ahead, + toward +Z).
+  const patch = (profile: [number, number][], from: number, to: number, color: number, segs: number) =>
+    onHead(lathe(profile, segs, 1, 1, (to - from) / 2).rotateY(-(from + to) / 2).translate(0, 0.006, 0), color);
+  // Goggles: tall at the sides, cut away over the nose. `r` = how far out, `drop` = how far down the sides reach.
+  const goggles = (r: number, lip: number, top: number, drop: number, bridge: number, wide: number, color: number): Geo[] => {
+    const ring = (bottom: number): [number, number][] => [[r - lip, bottom - 0.012], [r, bottom], [r, top], [r - lip * 0.7, top + 0.012]];
+    const NOSE = 0.2;
+    return [patch(ring(bridge), -NOSE, NOSE, color, 2), patch(ring(drop), NOSE, wide, color, 4), patch(ring(drop), -wide, -NOSE, color, 4)];
+  };
+  // A shaggy lock of hair sticking out from under the beanie, `a` rad round from the front.
+  const tuft = (a: number, y: number, len: number, droop: number) =>
+    part(
+      new THREE.ConeGeometry(0.05, len, 4).translate(0, len * 0.3, 0).rotateZ(-Math.PI / 2 - droop).rotateY(-a),
+      COLORS.hair,
+      cx + Math.cos(a) * 0.105,
+      cy + y,
+      Math.sin(a) * 0.105,
+    );
+  const hair = new THREE.SphereGeometry(0.148, 10, 3, Math.PI + 0.78, Math.PI * 2 - 1.56, Math.PI * 0.4, Math.PI * 0.36);
+  return [
+    // Neck gaiter: a thick roll under the chin, and the neck above it.
+    part(lathe([[0.08, -0.09], [0.118, -0.065], [0.124, -0.03], [0.112, -0.004], [0.075, 0.002]], 9), COLORS.trim),
+    part(new THREE.CylinderGeometry(0.062, 0.07, 0.12, 8, 1, true), COLORS.skin, 0.004, 0.01, 0), // neck
+    part(ball(0.135, 0.97, 1.1, 0.97), COLORS.skin, cx, cy, 0),
+    part(ball(0.024, 1.1, 1, 0.9), COLORS.skin, cx + 0.126, cy - 0.072, 0), // nose
+    part(box(0.012, 0.012, 0.05), COLORS.mouth, cx + 0.094, cy - 0.104, 0), // a small smile
+    part(box(0.012, 0.012, 0.022), COLORS.mouth, cx + 0.092, cy - 0.097, 0.034, -0.5),
+    part(box(0.012, 0.012, 0.022), COLORS.mouth, cx + 0.092, cy - 0.097, -0.034, 0.5),
+    onHead(hair, COLORS.hair),
+    ...[1.0, 1.5, 2.1, 2.7].flatMap((a, i) => [tuft(a, -0.03 - 0.012 * i, 0.12, 0.75), tuft(-a, -0.03 - 0.012 * i, 0.12, 0.75)]),
+    tuft(Math.PI, -0.07, 0.11, 0.9),
+    // Beanie: wide folded cuff, cream stripe, crown.
+    onHead(lathe([[0.142, 0.012], [0.163, 0.024], [0.166, 0.09], [0.159, 0.102]], 9), COLORS.beanieCuff, tilt),
+    onHead(lathe([[0.159, 0.1], [0.16, 0.134]], 9), COLORS.stripe, tilt),
+    onHead(lathe([[0.159, 0.132], [0.15, 0.166], [0.128, 0.202], [0.092, 0.228], [0.045, 0.242], [0, 0.245]], 9), COLORS.beanie, tilt),
+    // Goggles: cream frame, big orange lens (lighter along the top), dark strap round the back.
+    ...goggles(0.167, 0.03, 0.05, -0.076, -0.036, 1.1, COLORS.goggleFrame),
+    ...goggles(0.172, 0.004, 0.01, -0.04, -0.012, 0.9, COLORS.lens),
+    ...goggles(0.172, 0.004, 0.026, 0.01, 0.01, 0.9, COLORS.lensShine),
+    onHead(lathe([[0.166, -0.026], [0.172, -0.006], [0.166, 0.014]], 7, 1, 1, Math.PI - 1.0).rotateY(Math.PI), COLORS.strap),
+  ];
+}
+
+function torsoParts(): Geo[] {
+  const jacket = (half = Math.PI, lift = 0, segs = 10, to = JACKET.length) =>
+    lathe(JACKET.slice(0, to), segs, JACKET_DEEP, JACKET_WIDE, half, lift);
+  // A point on the jacket front, `a` rad round from the zip.
+  const front = (g: Geo, color: number, a: number, y: number, r: number, lean: number) =>
+    part(g.rotateX(lean), color, r * Math.cos(a) * JACKET_DEEP, y, r * Math.sin(a) * JACKET_WIDE, -a);
+  // Hood collar: a fat roll lying on the shoulders, scooped low at the front.
+  const roll: [number, number][] = [[0.13, -0.07], [0.2, -0.04], [0.222, 0.03], [0.2, 0.095], [0.145, 0.085]];
+  const lean = (g: Geo, a: number) => g.rotateZ(a);
+  return [
+    part(jacket(), COLORS.jacket),
+    part(jacket(0.05, 0.006, 1, 8), COLORS.trim), // zip
+    front(box(0.014, 0.135, 0.018), COLORS.trim, 0.74, 0.115, 0.243, 0.3), // pocket zips
+    front(box(0.014, 0.135, 0.018), COLORS.trim, -0.74, 0.115, 0.243, -0.3),
+    part(lean(lathe(roll, 10, 0.98, 1.12), -0.6), COLORS.jacket, -0.035, 0.53, 0),
+    // The gaiter fills the collar and drapes onto the chest.
+    part(lean(lathe([[0.1, -0.08], [0.165, -0.05], [0.172, 0.0], [0.135, 0.035]], 9, 0.95, 1.0), -0.5), COLORS.trim, -0.01, 0.535, 0),
+    part(ball(0.15, 0.8, 0.95, 1.3), COLORS.jacket, -0.185, 0.5, 0), // the hood, bunched on the back
+    part(ball(0.052, 1, 0.9, 1.15), COLORS.trim, SCARF_ROOT.x + 0.02, SCARF_ROOT.y, 0), // scarf knot
+  ];
 }
 
 /** Build every body part and add it to `rig`. */
 export function buildRiderBody(rig: THREE.Object3D): RiderBody {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const mesh = (parts: THREE.BufferGeometry[], parent: THREE.Object3D, name = ''): THREE.Mesh => {
+  const mat = selfLit(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const mesh = (parts: Geo[], parent: THREE.Object3D, name = ''): THREE.Mesh => {
     const m = new THREE.Mesh(mergeGeometries(parts), mat);
     m.name = name;
     m.castShadow = true;
@@ -118,80 +214,51 @@ export function buildRiderBody(rig: THREE.Object3D): RiderBody {
     return m;
   };
 
-  // Board along Z with a little mountain graphic, bindings and two boots (feet point to +X).
+  // Board along Z: the painted deck, plus bindings and boots (feet point to +X, duck stance).
   const board = new THREE.Group();
-  const art = (s: number, x: number, z: number) => {
-    const g = new THREE.ConeGeometry(0.11 * s, 0.2 * s, 3);
-    g.rotateX(-Math.PI / 2);
-    g.scale(1, 0.15, 1);
-    return part(g, COLORS.boardArt, x, 0.045, z);
-  };
-  const foot = (z: number, ry: number) => [
-    part(box(0.26, 0.03, 0.2), COLORS.binding, -0.01, 0.05, z, ry), // base plate
-    part(box(0.035, 0.2, 0.17), COLORS.binding, -0.135, 0.15, z, ry), // highback
-    part(box(0.2, 0.035, 0.21), COLORS.binding, 0.02, 0.15, z, ry), // strap
-    part(ball(0.075, 1.9, 0.85, 1), COLORS.boots, 0.0, 0.115, z, ry), // boot
-    part(ball(0.075, 1, 1.25, 0.95), COLORS.boots, -0.06, 0.17, z, ry), // boot cuff
-  ];
-  mesh(
-    [
-      part(boardShape(), COLORS.board),
-      part(box(0.2, 0.004, 0.05), COLORS.boardArt, 0, 0.038, -0.5),
-      part(box(0.2, 0.004, 0.05), COLORS.boardArt, 0, 0.038, -0.42),
-      art(1, 0, 0.42),
-      art(0.7, 0.06, 0.52),
-      ...foot(-RIG.footHalf, 0.26),
-      ...foot(RIG.footHalf, -0.1),
-    ],
-    board,
-    'board',
-  );
+  mesh([...place(bootAndBinding(), 0, 0, -RIG.footHalf, 0.26), ...place(bootAndBinding(), 0, 0, RIG.footHalf, -0.1)], board, 'board');
+  board.add(buildDeck());
   rig.add(board);
 
   // Legs: thigh and shin hang down from their joint; IK points them every frame.
-  const thighs = [0, 1].map(() => mesh(limb(0.1, 0.088, RIG.thigh, COLORS.pants), rig, 'thigh'));
-  const shins = [0, 1].map(() => mesh(limb(0.088, 0.08, RIG.shin, COLORS.pants), rig, 'shin'));
+  const thighs = [-1, 1].map((side) => mesh(thighParts(side), rig, 'thigh'));
+  const shins = [0, 1].map(() => mesh(shinParts(), rig, 'shin'));
 
+  // Hips: the seat of the pants, and the jacket hem (it stays with the hips when he bends).
   const pelvis = new THREE.Group();
-  mesh([part(ball(0.15, 0.95, 0.85, 1.35), COLORS.pants, 0, -0.02, 0)], pelvis, 'pelvis');
+  mesh(
+    [
+      part(ball(0.16, 0.95, 0.9, 1.42), COLORS.pants, 0, -0.035, 0),
+      part(lathe([[0.2, -0.095], [0.238, -0.06], [0.246, 0.01], [0.234, 0.07]], 10, JACKET_DEEP, JACKET_WIDE), COLORS.jacket),
+    ],
+    pelvis,
+    'pelvis',
+  );
   rig.add(pelvis);
 
-  // Upper body bends at the waist (torso origin = pelvis): a jacket with grey shoulders and a hood.
+  // Upper body bends at the waist (torso origin = pelvis).
   const torso = new THREE.Group();
-  mesh(
-    [
-      part(new THREE.CylinderGeometry(0.2, 0.185, 0.46, 12).scale(0.82, 1, 1.16), COLORS.jacket, 0, 0.26, 0),
-      part(ball(0.2, 0.82, 0.5, 1.16), COLORS.jacket, 0, 0.03, 0), // hem
-      part(ball(0.2, 0.86, 0.62, 1.42), COLORS.grey, 0, RIG.shoulderY - 0.01, 0), // shoulders
-      part(ball(0.12, 1, 0.8, 1.15), COLORS.grey, -0.09, RIG.shoulderY + 0.07, 0), // hood on the back
-      part(box(0.012, 0.42, 0.02), COLORS.boots, 0.166, 0.27, 0), // zip
-    ],
-    torso,
-    'torso',
-  );
+  mesh(torsoParts(), torso, 'torso');
   const head = new THREE.Group();
   head.position.y = RIG.neckY;
-  const ring = (r: number, h: number, from: number, len: number) => new THREE.CylinderGeometry(r, r, h, 12, 1, true, from, len);
-  mesh(
-    [
-      part(new THREE.CylinderGeometry(0.075, 0.09, 0.1, 9), COLORS.grey, 0, 0.02, 0), // neck warmer
-      part(ball(0.125, 1, 1.05, 0.98), COLORS.skin, 0.01, 0.155, 0),
-      part(new THREE.SphereGeometry(0.134, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), COLORS.beanie, 0, 0.175, 0),
-      part(ring(0.139, 0.055, 0, Math.PI * 2), COLORS.grey, 0, 0.2, 0), // beanie cuff
-      part(ball(0.045), COLORS.jacket, -0.01, 0.325, 0), // pompom
-      part(ring(0.135, 0.028, 0, Math.PI * 2), COLORS.boots, 0.008, 0.16, 0), // goggle strap
-      part(ring(0.14, 0.085, Math.PI / 2 - 0.95, 1.9), COLORS.goggles, 0.008, 0.16, 0), // lens (faces +X)
-    ],
-    head,
-    'head',
-  );
+  mesh(headParts(), head, 'head');
+  // (Its own mesh so it can wobble; the mesh origin stays at the neck like the head's.)
+  const pom = mesh([part(ball(0.084), COLORS.pompom, POM_REST.x, POM_REST.y, POM_REST.z)], head, 'pom');
   torso.add(head);
   rig.add(torso);
 
-  const upperArms = [0, 1].map(() => mesh(limb(0.075, 0.066, RIG.upperArm, COLORS.jacket), rig, 'upperArm'));
+  // Arms: puffy sleeves with a cream stripe, dark cuffs, big mittens (thumb to the inside).
+  const upperArms = [0, 1].map(() =>
+    mesh([...limb(0.092, 0.09, RIG.upperArm, COLORS.jacket), band(0.0965, 0.085, -0.1, COLORS.stripe)], rig, 'upperArm'),
+  );
   const foreArms = [0, 1].map(() =>
     mesh(
-      [...limb(0.066, 0.058, RIG.foreArm, COLORS.grey), part(ball(0.072, 1, 1.15, 1), COLORS.boots, 0, -RIG.foreArm - 0.04, 0)],
+      [
+        ...limb(0.09, 0.08, RIG.foreArm, COLORS.jacket),
+        band(0.084, 0.045, -RIG.foreArm + 0.035, COLORS.strap),
+        part(ball(0.09, 0.76, 1.1, 1.02), COLORS.mittens, 0, -RIG.foreArm - 0.04, 0),
+        part(ball(0.04, 1, 1.25, 1), COLORS.mittens, -0.066, -RIG.foreArm - 0.02, 0),
+      ],
       rig,
       'foreArm',
     ),
@@ -213,11 +280,11 @@ export function buildRiderBody(rig: THREE.Object3D): RiderBody {
   geo.computeVertexNormals();
   const membranes = new THREE.Mesh(
     geo,
-    new THREE.MeshLambertMaterial({ color: COLORS.jacket, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
+    new THREE.MeshLambertMaterial({ color: COLORS.jacketLight, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
   );
   membranes.name = 'membranes';
   membranes.visible = false;
   rig.add(membranes);
 
-  return { board, pelvis, torso, head, thighs, shins, upperArms, foreArms, membranes };
+  return { board, pelvis, torso, head, pom, thighs, shins, upperArms, foreArms, membranes };
 }

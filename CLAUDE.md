@@ -37,6 +37,7 @@ Alfred, in Sweden. He is **not a programmer** and right now works **only from hi
 - `npm run dev` – Vite on the LAN (`--host`); prints the URLs (PC workflow, later)
 - `npm run typecheck` · `npm test` · `npm run build` · `npm run preview`
 - `npm run smoke` – build, open the game headless with `?autopilot&smoke`, fail on console errors, save screenshots to `.smoke/` – then **look at them**
+- `npm run sheet` – build and save the rider's model sheet (`?sheet`, `?sheet&night`: front, side, back, close-ups, board, poses) to `.smoke/` – look at it after any change to the rider's look
 
 ## Architecture (keep files focused, roughly < 400 lines)
 ```
@@ -53,7 +54,7 @@ src/
   audio/           procedural audio engine
   ui/              HUD, menus, strings.ts (all UI text – English now, Swedish later)
   debug/           debug panel (`?debug` or three-finger tap), stats, autopilot bot
-  rider/           RiderVisual interface + primitive rider (now) + GLB rider (M10)
+  rider/           RiderVisual interface + code-built rider: skeleton and poses (primitiveRider), meshes (riderBody, boardDeck), scarf and pompom (riderExtras); GLB rider later (M10)
 ```
 
 ## Golden rules

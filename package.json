@@ -9,7 +9,8 @@
     "test": "vitest run --passWithNoTests",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "smoke": "npm run build && node scripts/smoke.mjs"
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "sheet": "npm run build && node scripts/sheet.mjs .smoke"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
